@@ -1,0 +1,2127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>12 Week Year</title>
+  <meta name="theme-color" content="#0a0e17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="12WY" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: {
+      colors: { jarvis: { bg:'#0a0e17', card:'#111827', border:'#1e293b', accent:'#22d3ee' } },
+      boxShadow: { 'glow':'0 0 20px rgba(34,211,238,0.15)','glow-sm':'0 0 10px rgba(34,211,238,0.1)' }
+    }}}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family:'Inter',system-ui,sans-serif; background:#0a0e17; color:#e2e8f0; margin:0; min-height:100vh; }
+    .jarvis-grid { background-image: linear-gradient(rgba(34,211,238,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,0.03) 1px,transparent 1px); background-size:40px 40px; }
+    .progress-ring { transition: stroke-dashoffset .5s ease; }
+    .scrollbar-thin::-webkit-scrollbar { width:6px; height:6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background:#0f172a; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background:#334155; border-radius:3px; }
+    .cell-na { background: repeating-linear-gradient(45deg,#1e293b,#1e293b 4px,#0f172a 4px,#0f172a 8px); }
+    .cell-done { background: rgba(52,211,153,0.15); border-color:#34d399 !important; }
+    .cell-partial { background: rgba(251,191,36,0.12); border-color:#fbbf24 !important; }
+    .cell-empty { background: rgba(248,113,113,0.08); }
+    input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+    @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .dot-pulse { animation: pulse-dot 1s ease-in-out infinite; }
+    @keyframes slide-up { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .slide-up { animation: slide-up .2s ease; }
+    summary { list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    /* Prevent accidental page-wide horizontal scroll on mobile */
+    #root, body, html { overflow-x: hidden; max-width: 100vw; }
+  </style>
+</head>
+<body class="jarvis-grid">
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.26.0/babel.min.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+    const FIREBASE_CONFIG = {
+      apiKey:"AIzaSyBsMvlrJ7RzTOhG6wux1MIiFKqWfPaaEW8",
+      authDomain:"weeks-bf25a.firebaseapp.com",
+      databaseURL:"https://weeks-bf25a-default-rtdb.firebaseio.com",
+      projectId:"weeks-bf25a",
+      storageBucket:"weeks-bf25a.firebasestorage.app",
+      messagingSenderId:"16550049078",
+      appId:"1:16550049078:web:666f4d279444d5e4abaf97"
+    };
+    const STORAGE_KEY='12wy_data_v1', SYNC_KEY_STORAGE='12wy_sync_key_v1', SYNC_COLLECTION='12wy_sync';
+
+    let fbDb=null;
+    function initFirebase(){ if(!FIREBASE_CONFIG.apiKey)return false; try{ if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG); fbDb=firebase.firestore(); return true;}catch(e){return false;} }
+    async function cloudPull(k){ if(!fbDb)throw new Error('FB'); const d=await fbDb.collection(SYNC_COLLECTION).doc(k).get(); return d.exists?d.data():null; }
+    async function cloudPush(k,p){ if(!fbDb)throw new Error('FB'); await fbDb.collection(SYNC_COLLECTION).doc(k).set({payload:p,updatedAt:Date.now()}); }
+    function generateSyncKey(){const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let o='';for(let i=0;i<4;i++){if(i)o+='-';for(let j=0;j<4;j++)o+=c[Math.floor(Math.random()*c.length)];}return o;}
+
+    function dateToISO(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+    function todayISO(){return dateToISO(new Date());}
+    function parseLocal(s){if(!s)return null;const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);}
+    function addDays(s,n){if(!s)return null;const d=parseLocal(s);if(!d)return null;d.setDate(d.getDate()+n);return dateToISO(d);}
+    function formatRu(s,o={day:'numeric',month:'short',year:'numeric'}){const d=parseLocal(s);return d?d.toLocaleDateString('ru-RU',o):'';}
+    function formatRuShort(s){return formatRu(s,{day:'numeric',month:'short'});}
+    function cycleEndDate(s){return s?addDays(s,83):null;}
+    function weekDateRange(s,w){return(!s||!w)?null:{start:addDays(s,(w-1)*7),end:addDays(s,(w-1)*7+6)};}
+    function dateToWeek(start,date){if(!start||!date)return null;const s=parseLocal(start),t=parseLocal(date);if(!s||!t)return null;const d=Math.round((t-s)/86400000);if(d<0||d>=84)return null;return Math.floor(d/7)+1;}
+    function currentWeekNum(start){if(!start)return null;const s=parseLocal(start);if(!s)return null;const t=new Date();t.setHours(0,0,0,0);const d=Math.round((t-s)/86400000);if(d<0||d>=84)return null;return Math.floor(d/7)+1;}
+    function cycleStarted(start){if(!start)return false;const s=parseLocal(start);if(!s)return false;const t=new Date();t.setHours(0,0,0,0);return s<=t;}
+    function todayDow(){ return ((new Date()).getDay() + 6) % 7; }
+
+    const DAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+    const generateId=()=>Math.random().toString(36).slice(2,10);
+
+    const defaultHabits=['Спорт / движение','Чтение','Медитация / дыхание','Вода (2+ литра)','Ранний подъём','Планирование дня','Без телефона утром','Работа над целью','Вечерний обзор','Пары / учёба']
+      .map((name,i)=>({id:`h${i+1}`,name,goalId:null,targetCount:null,weeks:[]}));
+
+    function createEmptyWeek(num){return{number:num,entries:{},analysis:{comparison:'',successes:'',improvements:''}};}
+
+    function createNewCycle(title=''){
+      const weeks=Array.from({length:12},(_,i)=>createEmptyWeek(i+1));
+      return {
+        id:generateId(),
+        title:title||`Цикл ${new Date().toLocaleDateString('ru-RU')}`,
+        createdAt:new Date().toISOString(),
+        startDate:todayISO(),
+        quotes:['','',''],
+        focus:{ week:null, text:'' },
+        goals:[1,2,3,4].map(()=>({id:generateId(),title:'',why:'',whatChanges:'',actions:[]})),
+        habits:defaultHabits.map(h=>({...h})),
+        floatingTasks:[],
+        obstacles:'',
+        weeks,
+        annual:{insights:'',redList:'',greenList:'',goalPercents:[0,0,0,0]}
+      };
+    }
+
+    function migrateAction(a){
+      const weeks=Array.isArray(a.weeks)?a.weeks:(a.week!=null?[a.week]:[]);
+      const progress={...(a.progress||{})};
+      if(a.done&&weeks.length&&!progress[weeks[0]]){
+        const arr=[false,false,false,false,false,false,false];arr[0]=true;progress[weeks[0]]=arr;
+      }
+      return {
+        id:a.id||generateId(),
+        text:a.text||'',
+        weeks, date:a.date||'',
+        targetDays:Math.max(1,a.targetDays||1),
+        progress, weekAuto:a.weekAuto||false,
+        habitId:a.habitId||null,
+        habitTargetPercent:a.habitTargetPercent||null,
+        dayOfWeek:(a.dayOfWeek!=null)?a.dayOfWeek:null,
+        plannedDays:(a.plannedDays&&typeof a.plannedDays==='object')?a.plannedDays:{},
+        priority:(a.priority==='high')?'high':'normal',
+        optional:!!a.optional,
+      };
+    }
+
+    function migrateFloatingTasks(ft){
+      if(Array.isArray(ft)) return ft.map(t => ({id:t.id||generateId(), text:t.text||'', done:!!t.done}));
+      if(typeof ft==='string'&&ft.trim()){
+        return ft.split('\n').map(s=>s.trim()).filter(Boolean).map(text => ({id:generateId(), text, done:false}));
+      }
+      return [];
+    }
+
+    function migrateCycle(c){
+      return {
+        ...c,
+        startDate:c.startDate||(c.createdAt?c.createdAt.slice(0,10):todayISO()),
+        focus:c.focus||{ week:null, text:'' },
+        goals:(c.goals||[]).map(g=>{
+          let actions=[];
+          if(Array.isArray(g.actions))actions=g.actions.map(migrateAction);
+          else if(typeof g.actions==='string'&&g.actions.trim()){
+            actions=g.actions.split('\n').map(t=>t.trim()).filter(Boolean).map(t=>({
+              id:generateId(),text:t,weeks:[],date:'',targetDays:1,progress:{},weekAuto:false,
+              habitId:null,habitTargetPercent:null,dayOfWeek:null,plannedDays:{},priority:'normal',optional:false
+            }));
+          }
+          return {...g,actions};
+        }),
+        habits:(c.habits||[]).map(h=>({targetCount:null,goalId:null,weeks:[],...h})),
+        floatingTasks:migrateFloatingTasks(c.floatingTasks),
+        weeks:(c.weeks||[]).map((w,i)=>({...w,number:w.number||i+1}))
+      };
+    }
+    function migrateData(d){return{...d,cycles:(d.cycles||[]).map(migrateCycle)};}
+    function loadLocal(){try{const raw=localStorage.getItem(STORAGE_KEY);if(raw)return migrateData(JSON.parse(raw));}catch(e){}return{cycles:[],activeCycleId:null};}
+
+    function parseWeeksText(str){
+      if(!str||!str.trim())return[];
+      const s=str.trim().toLowerCase();
+      if(s==='all'||s==='все'||s==='*')return[1,2,3,4,5,6,7,8,9,10,11,12];
+      const set=new Set();
+      s.split(',').forEach(part=>{
+        const r=part.trim().match(/^(\d+)\s*-\s*(\d+)$/);
+        if(r){const lo=Math.max(1,parseInt(r[1])),hi=Math.min(12,parseInt(r[2]));for(let i=lo;i<=hi;i++)set.add(i);}
+        else{const n=parseInt(part.trim());if(n>=1&&n<=12)set.add(n);}
+      });
+      return Array.from(set).sort((a,b)=>a-b);
+    }
+    function formatWeeksText(arr){
+      if(!arr||!arr.length)return'';
+      if(arr.length===12&&arr.every((w,i)=>w===i+1))return'all';
+      return arr.join(',');
+    }
+
+    function isHabitActiveInWeek(habit, weekNum){
+      if(!habit) return false;
+      const w = habit.weeks;
+      if(!w || w.length === 0) return true;
+      return w.includes(weekNum);
+    }
+
+    function effectivePlannedDays(action, weekNum){
+      if(!action)return [];
+      const pd=action.plannedDays;
+      if(pd && Object.prototype.hasOwnProperty.call(pd, weekNum)){
+        return pd[weekNum] || [];
+      }
+      if(action.dayOfWeek!=null)return [action.dayOfWeek];
+      return [];
+    }
+    function hasPlanOverride(action, weekNum){
+      return !!(action.plannedDays && Object.prototype.hasOwnProperty.call(action.plannedDays, weekNum));
+    }
+
+    function calcHabitWeekPercent(entries,targetCount){
+      if(!entries)return null;
+      // Days that participate (everything except explicit N/A)
+      const eligible = entries.filter(v => v !== 'na');
+      if(!eligible.length) return null;
+      // Need at least one actual mark, otherwise week is "empty"
+      const hasAnyMark = eligible.some(v => v !== null && v !== undefined);
+      if(!hasAnyMark) return null;
+
+      const dayScore = (v) => {
+        if(v === null || v === undefined) return 0;
+        if(typeof v === 'number') return Math.max(0, Math.min(100, v)) / 100;
+        return 0;
+      };
+
+      if(targetCount && targetCount > 0){
+        // Progress toward target number of days (custom % counts as fraction of a day)
+        const score = eligible.reduce((acc, v) => acc + dayScore(v), 0);
+        return Math.min(100, Math.round(score / targetCount * 100));
+      }
+
+      // No target: average over all non-N/A days; unmarked days count as 0%
+      const sum = eligible.reduce((acc, v) => acc + dayScore(v) * 100, 0);
+      return Math.round(sum / eligible.length);
+    }
+
+    function calcHabitAverage(habit,cycle){
+      if(!habit||!cycle)return null;
+      const activeWeeks = (habit.weeks && habit.weeks.length > 0) ? habit.weeks : [1,2,3,4,5,6,7,8,9,10,11,12];
+      if(!activeWeeks.length) return null;
+      let sum = 0;
+      for(const wn of activeWeeks){
+        const week = cycle.weeks[wn-1];
+        const p = week ? calcHabitWeekPercent(week.entries[habit.id], habit.targetCount) : null;
+        sum += (p || 0);
+      }
+      return Math.round(sum / activeWeeks.length);
+    }
+
+    function calcHabitStreak(habit, cycle){
+      if(!habit || !cycle) return 0;
+      const cw = currentWeekNum(cycle.startDate);
+      if(!cw || cw < 2) return 0;
+      const activeWeeks = (habit.weeks && habit.weeks.length > 0) ? habit.weeks : [1,2,3,4,5,6,7,8,9,10,11,12];
+      let streak = 0;
+      for(let w = cw - 1; w >= 1; w--){
+        if(!activeWeeks.includes(w)) continue;
+        const week = cycle.weeks[w-1];
+        const p = week ? calcHabitWeekPercent(week.entries[habit.id], habit.targetCount) : null;
+        if(p !== null && p >= 80) streak++;
+        else break;
+      }
+      return streak;
+    }
+
+    function calcActionPercent(action,weekNum,cw,started){
+      const days=(action.progress&&action.progress[weekNum])||[];
+      const doneDays=days.filter(Boolean).length;
+      const target=Math.max(1,action.targetDays||1);
+      const isFuture=started&&cw&&weekNum>cw;
+      const hasProgress=doneDays>0;
+      if(isFuture&&!hasProgress)return null;
+      return Math.min(100,Math.round(doneDays/target*100));
+    }
+
+    // === ОПЦИОНАЛЬНЫЕ ЗАДАЧИ ===
+    // Если optional: считаем только недели с прогрессом (>0). Если прогресса нет нигде → null (не учитывается).
+    // Если обычная: сумма по всем неделям / количество недель (пустые = 0%).
+    function calcActionAverage(action, cycle){
+      if(!action||!cycle)return null;
+      const activeWeeks = action.weeks || [];
+      if(!activeWeeks.length) return null;
+      const cw = currentWeekNum(cycle.startDate);
+      const started = cycleStarted(cycle.startDate);
+      if(action.optional){
+        let sum = 0, count = 0;
+        for(const wn of activeWeeks){
+          const p = calcActionPercent(action, wn, cw, started);
+          if(p !== null && p > 0){ sum += p; count++; }
+        }
+        if(count === 0) return null;
+        return Math.round(sum / count);
+      }
+      let sum = 0;
+      for(const wn of activeWeeks){
+        const p = calcActionPercent(action, wn, cw, started);
+        sum += (p || 0);
+      }
+      return Math.round(sum / activeWeeks.length);
+    }
+
+    function calcWeekOverall(week,cycle){
+      if(!week||!cycle)return null;
+      const cw=currentWeekNum(cycle.startDate);
+      const started=cycleStarted(cycle.startDate);
+      const habitPercents=(cycle.habits||[])
+        .filter(h => isHabitActiveInWeek(h, week.number))
+        .map(h=>calcHabitWeekPercent(week.entries[h.id],h.targetCount))
+        .filter(p=>p!==null);
+      const actionPercents=(cycle.goals||[])
+        .flatMap(g=>g.actions||[])
+        .filter(a=>!a.habitId&&(a.weeks||[]).includes(week.number))
+        .map(a=>{
+          const p = calcActionPercent(a,week.number,cw,started);
+          // Опциональная задача с 0% в этой неделе не тянет вниз
+          if(a.optional && (p === null || p === 0)) return null;
+          return p;
+        })
+        .filter(p=>p!==null);
+      const all=[...habitPercents,...actionPercents];
+      if(!all.length)return null;
+      return Math.round(all.reduce((a,b)=>a+b,0)/all.length);
+    }
+
+    function calcCycleOverall(cycle){
+      if(!cycle) return null;
+      const total = cycle.weeks.length;
+      if(!total) return null;
+      let sum = 0;
+      for(const w of cycle.weeks){
+        const p = calcWeekOverall(w, cycle);
+        sum += (p || 0);
+      }
+      return Math.round(sum / total);
+    }
+
+    function calcGoalOverall(goal, cycle){
+      if(!goal || !cycle) return null;
+      const habitVals = (cycle.habits||[])
+        .filter(h => h.goalId === goal.id)
+        .map(h => calcHabitAverage(h, cycle))
+        .filter(v => v !== null);
+      const actionVals = (goal.actions||[])
+        .filter(a => !a.habitId)
+        .map(a => calcActionAverage(a, cycle))
+        .filter(v => v !== null); // для опциональной: null если не сделана → исключается
+      const all = [...habitVals, ...actionVals];
+      if(!all.length) return null;
+      return Math.round(all.reduce((a,b)=>a+b,0)/all.length);
+    }
+
+    function getGoalDisplayPercent(goal, cycle, goalIndex){
+      const auto = calcGoalOverall(goal, cycle);
+      if(auto !== null) return auto;
+      const manual = cycle.annual?.goalPercents?.[goalIndex] || 0;
+      return manual > 0 ? manual : null;
+    }
+
+    function getTodayData(cycle){
+      if(!cycle) return { tasks:[], habits:[], overdue:0, floating:[], focus:null, cw:null };
+      const cw = currentWeekNum(cycle.startDate);
+      const tdow = todayDow();
+      const tasks = [];
+      let overdueCount = 0;
+      (cycle.goals||[]).forEach(g => {
+        (g.actions||[]).filter(a=>!a.habitId).forEach(a => {
+          // Просроченные — только для не-опциональных
+          if(!a.optional){
+            (a.weeks||[]).forEach(w => {
+              if (cw && w < cw) {
+                const days = a.progress?.[w] || [];
+                const done = days.filter(Boolean).length;
+                if (done < (a.targetDays||1)) overdueCount++;
+              }
+            });
+          }
+          if (!cw || !(a.weeks||[]).includes(cw)) return;
+          const plannedDays = effectivePlannedDays(a, cw);
+          const isPlannedToday = plannedDays.includes(tdow);
+          const hasAnyPlan = plannedDays.length > 0;
+          if (hasAnyPlan && !isPlannedToday) return;
+          const days = a.progress?.[cw] || [];
+          if (days[tdow]) return;
+          tasks.push({
+            actionId: a.id, goalId: g.id, text: a.text || '(без описания)',
+            goalTitle: g.title || '—', priority: a.priority || 'normal',
+            optional: !!a.optional,
+            planned: isPlannedToday,
+          });
+        });
+      });
+      tasks.sort((x,y) => (y.priority === 'high' ? 1 : 0) - (x.priority === 'high' ? 1 : 0));
+      const habits = (cycle.habits||[]).filter(h => cw && isHabitActiveInWeek(h, cw)).map(h => ({
+        id: h.id, name: h.name, targetCount: h.targetCount,
+      }));
+      const floating = (cycle.floatingTasks||[]).filter(t => !t.done);
+      const focus = cycle.focus && cycle.focus.week === cw ? cycle.focus.text : null;
+      return { tasks, habits, overdue: overdueCount, floating, focus, cw };
+    }
+
+    function ProgressCircle({percent,size=80,stroke=6}){
+      const r=(size-stroke)/2,circ=2*Math.PI*r,offset=circ-((percent||0)/100)*circ;
+      const color=(percent||0)>=80?'#34d399':(percent||0)>=50?'#22d3ee':(percent||0)>=30?'#fbbf24':'#f87171';
+      return (
+        <div className="relative inline-flex items-center justify-center shrink-0" style={{width:size,height:size}}>
+          <svg width={size} height={size} className="-rotate-90">
+            <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="#1e293b" strokeWidth={stroke}/>
+            <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round" className="progress-ring"/>
+          </svg>
+          <span className="absolute text-xs sm:text-sm font-semibold text-white">{percent!=null?`${percent}%`:'—'}</span>
+        </div>
+      );
+    }
+
+    function NavButton({active,onClick,children,icon}){
+      return (
+        <button onClick={onClick} className={`flex items-center gap-2 px-3 sm:px-4 py-2.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${active?'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-glow-sm':'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent'}`}>
+          {icon&&<span className="text-base">{icon}</span>}{children}
+        </button>
+      );
+    }
+
+    function WeeksInput({value,onChange,placeholder='1,2 или all',className=''}){
+      const [text,setText]=useState(formatWeeksText(value));
+      useEffect(()=>{setText(formatWeeksText(value));},[JSON.stringify(value)]);
+      const commit=(t)=>{const p=parseWeeksText(t);onChange(p);setText(formatWeeksText(p));};
+      return (
+        <input value={text} onChange={e=>setText(e.target.value)} onBlur={()=>commit(text)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();commit(text);e.target.blur();}}} placeholder={placeholder} className={className}/>
+      );
+    }
+
+    function SyncModal({onClose,currentKey,onConnect,onDisconnect}){
+      const [input,setInput]=useState(currentKey||'');
+      const [busy,setBusy]=useState(false);
+      const [error,setError]=useState('');
+      const [notifStatus,setNotifStatus]=useState(('Notification' in window) ? Notification.permission : 'unsupported');
+      const [notifyEnabled,setNotifyEnabled]=useState(()=>localStorage.getItem('12wy_notify_enabled')!=='0');
+      const available=!!fbDb;
+      const handleConnect=async()=>{
+        const key=input.trim().toUpperCase();
+        if(!key)return;
+        if(!available){setError('Firebase не настроен.');return;}
+        setBusy(true);setError('');
+        try{
+          const cloud=await cloudPull(key);
+          if(cloud?.payload){
+            if(!confirm('В облаке есть данные для этого ключа. Заменить ими локальные?')){setBusy(false);return;}
+            onConnect(key,cloud.payload);
+          } else onConnect(key,null);
+          onClose();
+        }catch(e){setError(e.message||'Ошибка');}finally{setBusy(false);}
+      };
+      const requestNotif = async () => {
+        if(!('Notification' in window)){setNotifStatus('unsupported');return;}
+        const p = await Notification.requestPermission();
+        setNotifStatus(p);
+      };
+      return (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-md w-full space-y-4" onClick={e=>e.stopPropagation()}>
+            <h3 className="text-lg font-semibold text-white">Настройки</h3>
+            <div>
+              <p className="text-xs text-slate-400 mb-2">Синхронизация</p>
+              {!available&&<div className="text-xs bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-lg p-2 mb-2">Firebase не настроен.</div>}
+              <input value={input} onChange={e=>setInput(e.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX-XXXX" className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white font-mono text-center tracking-widest focus:outline-none focus:border-cyan-500/50"/>
+              {error&&<p className="text-red-400 text-xs mt-1">{error}</p>}
+              <div className="flex gap-2 mt-2">
+                <button onClick={handleConnect} disabled={busy} className="flex-1 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-900 text-sm font-semibold rounded-lg">{busy?'…':'Подключиться'}</button>
+                <button onClick={()=>setInput(generateSyncKey())} className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg">Сгенерировать</button>
+              </div>
+              {currentKey&&<button onClick={()=>{onDisconnect();onClose();}} className="w-full mt-2 text-red-400 hover:text-red-300 text-xs">Отключить</button>}
+            </div>
+            <div className="pt-3 border-t border-slate-800">
+              <p className="text-xs text-slate-400 mb-2">Напоминания в браузере</p>
+              {notifStatus === 'unsupported' && <p className="text-xs text-slate-500">Не поддерживается браузером (на iPhone уведомления часто недоступны без установки как приложения)</p>}
+              {notifStatus === 'default' && (<button onClick={requestNotif} className="w-full px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-lg">🔔 Разрешить уведомления</button>)}
+              {notifStatus === 'granted' && (
+                <div className="space-y-2">
+                  <p className="text-xs text-emerald-400">✓ Разрешение браузера получено</p>
+                  <button
+                    onClick={() => {
+                      const next = !notifyEnabled;
+                      setNotifyEnabled(next);
+                      localStorage.setItem('12wy_notify_enabled', next ? '1' : '0');
+                    }}
+                    className="w-full px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-lg"
+                  >
+                    {notifyEnabled ? '🔔 Напоминания включены — нажми, чтобы выключить' : '🔕 Напоминания выключены — нажми, чтобы включить'}
+                  </button>
+                </div>
+              )}
+              {notifStatus === 'denied' && (
+                <div className="space-y-1">
+                  <p className="text-xs text-amber-400">⚠ Заблокировано в настройках браузера</p>
+                  <p className="text-[10px] text-slate-500">Телефон: настройки сайта / браузера → Уведомления → Разрешить. На iPhone Safari это часто недоступно.</p>
+                </div>
+              )}
+              <p className="text-[10px] text-slate-600 mt-2">Напомним в воскресенье, если неделя не заполнена</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function DuplicateModal({cycle,onClose,onConfirm}){
+      const [opts,setOpts]=useState({goals:true,actions:true,habits:true,quotes:true});
+      const toggle=k=>setOpts(o=>({...o,[k]:!o[k]}));
+      return (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-md w-full space-y-4" onClick={e=>e.stopPropagation()}>
+            <h3 className="text-lg font-semibold text-white">Дублировать</h3>
+            <div className="bg-slate-800/50 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-400">{cycle?.title}</div>
+            <div className="space-y-1">
+              {[['goals','Цели'],['actions','Задачи'],['habits','Привычки'],['quotes','Цитаты']].map(([k,l])=>(
+                <label key={k} className="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-slate-800/50">
+                  <input type="checkbox" checked={opts[k]} onChange={()=>toggle(k)} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-cyan-500"/>
+                  <span className="text-sm text-slate-300">{l}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button onClick={()=>onConfirm(opts)} className="flex-1 px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-900 text-sm font-semibold rounded-lg">Дублировать</button>
+              <button onClick={onClose} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg">Отмена</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function SearchModal({cycle,onClose,onNavigate}){
+      const [q,setQ] = useState('');
+      const results = useMemo(()=>{
+        const query = q.trim().toLowerCase();
+        if(!query || query.length < 2) return [];
+        const r = [];
+        const add = (type, text, context, target) => {
+          if(text && String(text).toLowerCase().includes(query)) r.push({ type, text, context, target });
+        };
+        (cycle.quotes||[]).forEach(q2=>add('Цитата', q2, '', { view:'setup' }));
+        (cycle.goals||[]).forEach((g,gi)=>{
+          add('Цель', g.title, `#${gi+1}`, { view:'setup' });
+          add('Почему', g.why, g.title||`Цель ${gi+1}`, { view:'setup' });
+          add('Результат', g.whatChanges, g.title||`Цель ${gi+1}`, { view:'setup' });
+          (g.actions||[]).forEach(a=>{
+            add(a.optional?'Задача (опц.)':a.habitId?'Задача → привычка':'Задача', a.text, g.title||`Цель ${gi+1}`, { view:'setup' });
+          });
+        });
+        (cycle.habits||[]).forEach(h=>{
+          add('Привычка', h.name, h.goalId ? (cycle.goals.find(x=>x.id===h.goalId)?.title||'') : '', { view:'setup' });
+        });
+        (cycle.floatingTasks||[]).forEach(t=>add('Плавающая', t.text, t.done?'выполнено':'', { view:'dashboard', floating:true }));
+        add('Сложности', cycle.obstacles, '', { view:'setup' });
+        (cycle.weeks||[]).forEach((w,i)=>{
+          if(w.analysis){
+            add('Анализ · сравнение', w.analysis.comparison, `Н${i+1}`, { view:'analysis', week:i+1 });
+            add('Анализ · успехи', w.analysis.successes, `Н${i+1}`, { view:'analysis', week:i+1 });
+            add('Анализ · улучшить', w.analysis.improvements, `Н${i+1}`, { view:'analysis', week:i+1 });
+          }
+        });
+        if(cycle.annual){
+          add('Итоги · выводы', cycle.annual.insights, '', { view:'annual' });
+          add('Итоги · красный', cycle.annual.redList, '', { view:'annual' });
+          add('Итоги · зелёный', cycle.annual.greenList, '', { view:'annual' });
+        }
+        return r.slice(0,40);
+      },[q,cycle]);
+
+      const highlight = (text) => {
+        const query = q.trim();
+        if(!query) return text;
+        const idx = text.toLowerCase().indexOf(query.toLowerCase());
+        if(idx < 0) return text;
+        return (<>{text.slice(0,idx)}<mark className="bg-amber-400/30 text-amber-200 rounded px-0.5">{text.slice(idx, idx+query.length)}</mark>{text.slice(idx+query.length)}</>);
+      };
+
+      return (
+        <div className="fixed inset-0 bg-black/70 flex items-start justify-center z-50 p-4 pt-16 sm:pt-24" onClick={onClose}>
+          <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-xl max-h-[70vh] flex flex-col shadow-2xl" onClick={e=>e.stopPropagation()}>
+            <div className="flex items-center gap-2 p-3 border-b border-slate-800">
+              <span className="text-slate-500 text-lg">🔍</span>
+              <input autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Поиск по всем текстам цикла…" className="flex-1 bg-transparent text-white text-sm focus:outline-none"/>
+              <button onClick={onClose} className="text-slate-500 hover:text-slate-300 text-lg px-1">×</button>
+            </div>
+            <div className="flex-1 overflow-y-auto scrollbar-thin">
+              {q.trim().length < 2 ? <p className="text-center text-slate-600 py-12 text-sm">Введи минимум 2 символа</p>
+                : results.length === 0 ? <p className="text-center text-slate-500 py-12 text-sm">Ничего не найдено</p>
+                : <div className="p-2 space-y-1">
+                    {results.map((r,i)=>(
+                      <button key={i} onClick={()=>{onNavigate(r.target);onClose();}} className="w-full text-left p-2.5 rounded-lg hover:bg-slate-800/50">
+                        <div className="flex items-start gap-2">
+                          <span className="text-[10px] text-cyan-400/80 uppercase tracking-wider shrink-0 mt-0.5 w-24 text-right">{r.type}</span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm text-white truncate">{highlight(r.text)}</p>
+                            {r.context && <p className="text-[10px] text-slate-500 truncate mt-0.5">{r.context}</p>}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function FloatingTasksPanel({tasks, onClose, onAdd, onToggle, onDelete, onClearDone}){
+      const [text,setText]=useState('');
+      const undone = tasks.filter(t=>!t.done).length;
+      const done = tasks.length - undone;
+      const submit = () => { if(!text.trim())return; onAdd(text); setText(''); };
+      return (
+        <div className="fixed inset-0 z-50 flex sm:items-end sm:justify-end sm:p-4" onClick={onClose}>
+          <div className="absolute inset-0 bg-black/60"></div>
+          <div className="relative bg-slate-900 border-0 sm:border border-slate-800 w-full h-full sm:w-[420px] sm:h-auto sm:max-h-[80vh] sm:rounded-xl flex flex-col shadow-2xl slide-up" onClick={e=>e.stopPropagation()}>
+            <div className="flex items-center justify-between p-3 sm:p-4 border-b border-slate-800">
+              <div>
+                <h3 className="text-base sm:text-lg font-semibold text-white">📋 Плавающие задачи</h3>
+                <p className="text-[11px] text-slate-500">{undone} активно · {done} готово</p>
+              </div>
+              <button onClick={onClose} className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 flex items-center justify-center text-lg shrink-0">×</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2 sm:p-3 space-y-1 scrollbar-thin">
+              {tasks.length===0 ? (<div className="text-center py-10 px-4"><p className="text-4xl mb-2 opacity-40">📝</p><p className="text-sm text-slate-500">Пока пусто</p></div>)
+                : tasks.map(t=>(
+                <div key={t.id} className="flex items-start gap-2 p-2 rounded-lg hover:bg-slate-800/50 group">
+                  <input type="checkbox" checked={t.done} onChange={()=>onToggle(t.id)} className="mt-1 w-4 h-4 rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500/50 shrink-0"/>
+                  <span className={`flex-1 text-sm break-words ${t.done?'text-slate-500 line-through':'text-white'}`}>{t.text}</span>
+                  <button onClick={()=>onDelete(t.id)} className="text-slate-600 hover:text-red-400 text-lg leading-none shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">×</button>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-slate-800 p-2 sm:p-3 space-y-2 bg-slate-900/95">
+              <div className="flex gap-2">
+                <input value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();submit();}}} placeholder="Новая задача…" className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500/50"/>
+                <button onClick={submit} disabled={!text.trim()} className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-30 text-slate-900 text-sm font-semibold rounded-lg">+</button>
+              </div>
+              {done>0 && <button onClick={onClearDone} className="w-full text-xs text-slate-500 hover:text-slate-300 py-1">Очистить выполненные ({done})</button>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function App(){
+      const [data,setData]=useState(()=>loadLocal());
+      const [view,setView]=useState('dashboard');
+      const [selectedWeek,setSelectedWeek]=useState(1);
+      const [syncKey,setSyncKey]=useState(()=>localStorage.getItem(SYNC_KEY_STORAGE)||'');
+      const [syncStatus,setSyncStatus]=useState('offline');
+      const [showSync,setShowSync]=useState(false);
+      const [showDuplicate,setShowDuplicate]=useState(null);
+      const [showFloating,setShowFloating]=useState(false);
+      const [showSearch,setShowSearch]=useState(false);
+      const [showMenu,setShowMenu]=useState(false);
+      const [actionsFilter,setActionsFilter]=useState('all');
+      const [expandedGoals,setExpandedGoals]=useState({0:true});
+      const [showManual,setShowManual]=useState(false);
+      const [showInactiveHabits,setShowInactiveHabits]=useState(false);
+      const [cellEdit,setCellEdit]=useState(null); // {habitId, day, draft}
+      const [loaded,setLoaded]=useState(false);
+
+      const dataRef=useRef(data);
+      useEffect(()=>{dataRef.current=data;},[data]);
+      const activeCycle=useMemo(()=>data.cycles.find(c=>c.id===data.activeCycleId)||null,[data]);
+
+      useEffect(()=>{
+        initFirebase();
+        (async()=>{
+          if(syncKey&&fbDb){
+            try{setSyncStatus('syncing');const cloud=await cloudPull(syncKey);if(cloud?.payload)setData(migrateData(cloud.payload));setSyncStatus('synced');}
+            catch(e){setSyncStatus('error');}
+          }
+          setLoaded(true);
+        })();
+      },[]);
+
+      useEffect(()=>{
+        if(!loaded)return;
+        localStorage.setItem(STORAGE_KEY,JSON.stringify(data));
+        if(syncKey&&fbDb){
+          setSyncStatus('syncing');
+          const t=setTimeout(async()=>{try{await cloudPush(syncKey,data);setSyncStatus('synced');}catch(e){setSyncStatus('error');}},800);
+          return ()=>clearTimeout(t);
+        }
+      },[data,syncKey,loaded]);
+
+      useEffect(()=>{
+        if(!syncKey||!fbDb)return;
+        const h=async()=>{try{const cloud=await cloudPull(syncKey);if(cloud?.payload&&JSON.stringify(cloud.payload)!==JSON.stringify(dataRef.current))setData(migrateData(cloud.payload));}catch(e){}};
+        window.addEventListener('focus',h);
+        return ()=>window.removeEventListener('focus',h);
+      },[syncKey]);
+
+      useEffect(()=>{
+        if(!activeCycle||!activeCycle.startDate)return;
+        const cw=currentWeekNum(activeCycle.startDate);
+        if(cw&&cw>=1&&cw<=12)setSelectedWeek(cw);
+      },[activeCycle?.id]);
+
+      useEffect(()=>{
+        if(!loaded || !activeCycle) return;
+        if(!('Notification' in window) || Notification.permission !== 'granted') return;
+        if(localStorage.getItem('12wy_notify_enabled') === '0') return;
+        const today = todayISO();
+        if(localStorage.getItem('12wy_last_notify') === today) return;
+        const dow = (new Date()).getDay();
+        if(dow !== 0) return;
+        const cw = currentWeekNum(activeCycle.startDate);
+        if(!cw) return;
+        const week = activeCycle.weeks[cw-1];
+        const hasData = week && Object.keys(week.entries||{}).length > 0;
+        if(!hasData){
+          try{ new Notification('12 Week Year', { body: `Не забудь заполнить неделю ${cw}!` }); }catch(e){}
+          localStorage.setItem('12wy_last_notify', today);
+        }
+      },[loaded, activeCycle?.id]);
+
+      const updateCycle=useCallback((updater)=>{
+        setData(prev=>{
+          const cycles=prev.cycles.map(c=>c.id===prev.activeCycleId?(typeof updater==='function'?updater(c):{...c,...updater}):c);
+          return {...prev,cycles};
+        });
+      },[]);
+
+      const createCycle=()=>{const cycle=createNewCycle();setData(prev=>({cycles:[...prev.cycles,cycle],activeCycleId:cycle.id}));setView('setup');};
+      const selectCycle=id=>{setData(prev=>({...prev,activeCycleId:id}));setView('dashboard');};
+      const renameCycle=(id,title)=>setData(prev=>({...prev,cycles:prev.cycles.map(c=>c.id===id?{...c,title}:c)}));
+      const deleteCycle=id=>{
+        if(!confirm('Удалить цикл? Необратимо.'))return;
+        setData(prev=>{
+          const cycles=prev.cycles.filter(c=>c.id!==id);
+          let activeCycleId=prev.activeCycleId;
+          if(activeCycleId===id)activeCycleId=cycles.length?cycles[cycles.length-1].id:null;
+          return {...prev,cycles,activeCycleId};
+        });
+        if(data.activeCycleId===id)setView('cycles');
+      };
+
+      const duplicateCycle=(id,opts)=>{
+        const original=data.cycles.find(c=>c.id===id);if(!original)return;
+        const copy=createNewCycle(original.title+' (копия)');
+        const numGoals=Math.max(copy.goals.length,original.goals.length);
+        while(copy.goals.length<numGoals)copy.goals.push({id:generateId(),title:'',why:'',whatChanges:'',actions:[]});
+        const idMap={};
+        original.goals.forEach((g,i)=>{if(copy.goals[i])idMap[g.id]=copy.goals[i].id;});
+        const habitIdMap = {};
+        if(opts.habits){
+          copy.habits = original.habits.map(h => {
+            const newId = generateId();
+            habitIdMap[h.id] = newId;
+            return { id:newId, name:h.name, goalId:h.goalId?(idMap[h.goalId]||null):null, targetCount:h.targetCount||null, weeks:[...(h.weeks||[])] };
+          });
+        }
+        original.goals.forEach((g,i)=>{
+          const target=copy.goals[i];if(!target)return;
+          if(opts.goals){target.title=g.title;target.why=g.why;target.whatChanges=g.whatChanges;}
+          if(opts.actions){
+            target.actions=(g.actions||[]).map(a=>({
+              id:generateId(),text:a.text,weeks:[...(a.weeks||[])],date:a.date||'',
+              targetDays:a.targetDays||1,progress:{},weekAuto:a.weekAuto||false,
+              habitId:a.habitId?(habitIdMap[a.habitId]||null):null,
+              habitTargetPercent:a.habitTargetPercent||null,
+              dayOfWeek:(a.dayOfWeek!=null)?a.dayOfWeek:null,
+              plannedDays:JSON.parse(JSON.stringify(a.plannedDays||{})),
+              priority:a.priority||'normal',
+              optional:!!a.optional,
+            }));
+          }
+        });
+        if(opts.quotes)copy.quotes=[...original.quotes];
+        setData(prev=>({cycles:[...prev.cycles,copy],activeCycleId:copy.id}));
+        setShowDuplicate(null);setView('setup');
+      };
+
+      const handleConnect=(key,cloudData)=>{
+        localStorage.setItem(SYNC_KEY_STORAGE,key);setSyncKey(key);
+        if(cloudData)setData(migrateData(cloudData));
+        setSyncStatus('synced');
+      };
+      const handleDisconnect=()=>{localStorage.removeItem(SYNC_KEY_STORAGE);setSyncKey('');setSyncStatus('offline');};
+
+      const exportJSON=()=>{
+        if(!activeCycle)return;
+        const json = JSON.stringify(activeCycle, null, 2);
+        const blob = new Blob([json], { type:'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `12wy-${(activeCycle.title||'cycle').replace(/\s+/g,'_')}-${todayISO()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setShowMenu(false);
+      };
+
+      const exportPDF=()=>{
+        if(!activeCycle)return;
+        const c = activeCycle;
+        const end = cycleEndDate(c.startDate);
+        const overall = calcCycleOverall(c);
+        const rows = [];
+        // Week summary
+        rows.push(`<h2>Сводка по неделям</h2><table><thead><tr><th>Неделя</th><th>%</th><th>Даты</th></tr></thead><tbody>`);
+        c.weeks.forEach((w,i)=>{
+          const p = calcWeekOverall(w,c);
+          const range = c.startDate ? weekDateRange(c.startDate, i+1) : null;
+          rows.push(`<tr><td>${i+1}</td><td>${p!=null?p+'%':'—'}</td><td>${range?formatRuShort(range.start)+' – '+formatRuShort(range.end):'—'}</td></tr>`);
+        });
+        rows.push(`</tbody></table>`);
+        // Goals
+        rows.push(`<h2>Цели</h2>`);
+        c.goals.forEach((g,i)=>{
+          const p = getGoalDisplayPercent(g,c,i);
+          rows.push(`<div class="goal"><h3>${i+1}. ${g.title||'Без названия'} — ${p!=null?p+'%':'—'}</h3>`);
+          if(g.why) rows.push(`<p><b>Почему:</b> ${g.why}</p>`);
+          if(g.whatChanges) rows.push(`<p><b>Что изменится:</b> ${g.whatChanges}</p>`);
+          const acts = (g.actions||[]).filter(a=>!a.habitId);
+          if(acts.length){
+            rows.push(`<ul>`);
+            acts.forEach(a=>{
+              const avg = calcActionAverage(a,c);
+              rows.push(`<li>${a.text||'(без описания)'} — ${avg!=null?avg+'%':'—'} ${a.optional?'(опц.)':''}</li>`);
+            });
+            rows.push(`</ul>`);
+          }
+          rows.push(`</div>`);
+        });
+        // Habits
+        rows.push(`<h2>Привычки</h2><table><thead><tr><th>Привычка</th><th>Средний %</th></tr></thead><tbody>`);
+        (c.habits||[]).forEach(h=>{
+          const avg = calcHabitAverage(h,c);
+          rows.push(`<tr><td>${h.name}</td><td>${avg!=null?avg+'%':'—'}</td></tr>`);
+        });
+        rows.push(`</tbody></table>`);
+        // Annual notes
+        if(c.annual?.insights) rows.push(`<h2>Выводы</h2><p>${c.annual.insights.replace(/\n/g,'<br>')}</p>`);
+        if(c.annual?.redList) rows.push(`<h2>Красный список</h2><p>${c.annual.redList.replace(/\n/g,'<br>')}</p>`);
+        if(c.annual?.greenList) rows.push(`<h2>Зелёный список</h2><p>${c.annual.greenList.replace(/\n/g,'<br>')}</p>`);
+        if(c.quotes?.some(q=>q.trim())){
+          rows.push(`<h2>Вдохновение</h2>`);
+          c.quotes.filter(q=>q.trim()).forEach(q=>rows.push(`<p class="quote">«${q}»</p>`));
+        }
+
+        const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>${c.title||'12 Week Year'}</title>
+<style>
+  body{font-family:system-ui,sans-serif;color:#111;max-width:800px;margin:24px auto;padding:0 16px;line-height:1.45}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:28px 0 10px;border-bottom:1px solid #ddd;padding-bottom:4px}
+  h3{font-size:14px;margin:12px 0 6px} p{margin:6px 0;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 16px}
+  th,td{border:1px solid #ccc;padding:6px 8px;text-align:left} th{background:#f3f4f6}
+  .meta{color:#555;font-size:12px;margin-bottom:16px} .quote{font-style:italic;color:#333}
+  .goal{margin-bottom:12px} ul{margin:4px 0 8px 18px;font-size:12px}
+  @media print{body{margin:0} h2{page-break-after:avoid}}
+</style></head><body>
+  <h1>${c.title||'12 Week Year'}</h1>
+  <p class="meta">${c.startDate?formatRu(c.startDate)+' — '+formatRu(end):''} · Общий прогресс: ${overall!=null?overall+'%':'—'}</p>
+  ${rows.join('\n')}
+  <script>window.onload=()=>setTimeout(()=>window.print(),200)<\\/script>
+</body></html>`;
+        const w = window.open('','_blank');
+        if(!w){ alert('Разреши всплывающие окна для экспорта PDF'); return; }
+        w.document.write(html);
+        w.document.close();
+        setShowMenu(false);
+      };
+
+      const syncStatusMeta={offline:{color:'bg-slate-500',label:'Офлайн'},syncing:{color:'bg-cyan-400 dot-pulse',label:'Синхр…'},synced:{color:'bg-emerald-400',label:'Облако ✓'},error:{color:'bg-red-400',label:'Ошибка'}}[syncStatus];
+
+      const goalTitle=useCallback(goalId=>{
+        if(!goalId||!activeCycle)return null;
+        const g=activeCycle.goals.find(x=>x.id===goalId);
+        return g?(g.title||'Без названия'):null;
+      },[activeCycle]);
+
+      const addFloating=(text)=>{if(!text.trim())return;updateCycle(c=>({...c, floatingTasks:[...(c.floatingTasks||[]),{id:generateId(), text:text.trim(), done:false}]}));};
+      const toggleFloating=(id)=>updateCycle(c=>({...c, floatingTasks:(c.floatingTasks||[]).map(t=>t.id===id?{...t,done:!t.done}:t)}));
+      const deleteFloating=(id)=>updateCycle(c=>({...c, floatingTasks:(c.floatingTasks||[]).filter(t=>t.id!==id)}));
+      const clearDoneFloating=()=>updateCycle(c=>({...c, floatingTasks:(c.floatingTasks||[]).filter(t=>!t.done)}));
+
+      const toggleActionDay=(goalId,actionId,weekNum,day)=>{
+        updateCycle(c=>({...c,goals:c.goals.map(g=>g.id===goalId?{
+          ...g,actions:g.actions.map(a=>{
+            if(a.id!==actionId)return a;
+            const progress={...(a.progress||{})};
+            const arr=[...(progress[weekNum]||[false,false,false,false,false,false,false])];
+            arr[day]=!arr[day];progress[weekNum]=arr;
+            return {...a,progress};
+          })
+        }:g)}));
+      };
+
+      const toggleActionPlanned=(goalId,actionId,weekNum,day)=>{
+        updateCycle(c=>({...c,goals:c.goals.map(g=>g.id===goalId?{
+          ...g,actions:g.actions.map(a=>{
+            if(a.id!==actionId)return a;
+            const current=effectivePlannedDays(a,weekNum);
+            const set=new Set(current);
+            if(set.has(day))set.delete(day);else set.add(day);
+            const newArr=Array.from(set).sort((x,y)=>x-y);
+            const defaultArr=a.dayOfWeek!=null?[a.dayOfWeek]:[];
+            const sameAsDefault=JSON.stringify(newArr)===JSON.stringify(defaultArr);
+            const plannedDays={...(a.plannedDays||{})};
+            if(sameAsDefault){delete plannedDays[weekNum];}
+            else{plannedDays[weekNum]=newArr;}
+            return {...a,plannedDays};
+          })
+        }:g)}));
+      };
+
+      const resetActionPlan=(goalId,actionId,weekNum)=>{
+        updateCycle(c=>({...c,goals:c.goals.map(g=>g.id===goalId?{
+          ...g,actions:g.actions.map(a=>{
+            if(a.id!==actionId)return a;
+            const plannedDays={...(a.plannedDays||{})};
+            delete plannedDays[weekNum];
+            return {...a,plannedDays};
+          })
+        }:g)}));
+      };
+
+      // ============ DASHBOARD ============
+      const renderDashboard=()=>{
+        if(!activeCycle){
+          return (
+            <div className="max-w-2xl mx-auto px-4 py-16 text-center">
+              <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center"><span className="text-3xl text-cyan-400">◈</span></div>
+              <h2 className="text-2xl font-semibold text-white mb-3">Добро пожаловать</h2>
+              <p className="text-slate-400 mb-8">Создай первый цикл.</p>
+              <button onClick={createCycle} className="px-6 py-3 bg-cyan-500 hover:bg-cyan-400 text-slate-900 font-semibold rounded-xl shadow-glow">Создать цикл</button>
+            </div>
+          );
+        }
+        const currentWeek=activeCycle.weeks[selectedWeek-1];
+        const weekScore=calcWeekOverall(currentWeek,activeCycle);
+        const completedWeeks=activeCycle.weeks.filter(w=>calcWeekOverall(w,activeCycle)!==null).length;
+        const cw=currentWeekNum(activeCycle.startDate);
+        const end=cycleEndDate(activeCycle.startDate);
+        const overall=calcCycleOverall(activeCycle);
+        const today = getTodayData(activeCycle);
+        const todayName = DAYS[todayDow()];
+
+        return (
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-6">
+            {activeCycle.quotes.some(q=>q.trim()) && (
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+                <h3 className="text-xs sm:text-sm font-medium text-slate-400 mb-2 sm:mb-3 uppercase tracking-wider">Вдохновение</h3>
+                {activeCycle.quotes.filter(q=>q.trim()).map((q,i)=>(
+                  <p key={i} className="text-slate-300 text-xs sm:text-sm italic border-l-2 border-cyan-500/40 pl-3 mb-2 last:mb-0">«{q}»</p>
+                ))}
+              </div>
+            )}
+
+            <div className="bg-gradient-to-br from-cyan-500/10 via-slate-900 to-slate-900/80 border border-cyan-500/30 rounded-xl p-3 sm:p-5">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h3 className="text-sm sm:text-base font-semibold text-white flex items-center gap-2"><span className="text-cyan-400">📅</span> Сегодня, {todayName}</h3>
+                  <p className="text-[10px] sm:text-xs text-slate-500">{today.cw ? `Неделя ${today.cw} из 12` : '—'}</p>
+                </div>
+                <button onClick={()=>{setSelectedWeek(today.cw||1);setView('week');}} className="text-[10px] sm:text-xs text-cyan-400 hover:text-cyan-300">Отметить →</button>
+              </div>
+
+              {today.focus && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 sm:p-3 mb-3">
+                  <p className="text-[10px] text-amber-400 uppercase tracking-wider mb-0.5">🎯 Фокус недели</p>
+                  <p className="text-sm sm:text-base text-amber-100 font-medium">{today.focus}</p>
+                </div>
+              )}
+
+              {today.tasks.length > 0 && (
+                <div className="mb-3">
+                  <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Задачи на сегодня ({today.tasks.length})</p>
+                  <div className="space-y-1">
+                    {today.tasks.slice(0,8).map(t=>(
+                      <button key={`${t.goalId}:${t.actionId}`} onClick={()=>toggleActionDay(t.goalId, t.actionId, today.cw, todayDow())}
+                        className="flex items-center gap-3 w-full p-2.5 rounded-lg hover:bg-slate-800/50 active:scale-[0.99] text-left border border-transparent hover:border-slate-700/50">
+                        <span className="w-6 h-6 rounded-md border border-slate-600 bg-slate-800 flex items-center justify-center text-cyan-400 text-sm shrink-0">○</span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs sm:text-sm text-white truncate">
+                            {t.priority==='high' && <span className="text-amber-400 mr-1">🔥</span>}
+                            {t.optional && <span className="text-slate-500 mr-1">◇</span>}
+                            {t.text}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">{t.goalTitle}{t.planned?' · план':''}{t.optional?' · опц.':''}</p>
+                        </div>
+                      </button>
+                    ))}
+                    {today.tasks.length > 6 && <p className="text-[10px] text-slate-600 pl-6">и ещё {today.tasks.length-6}…</p>}
+                  </div>
+                </div>
+              )}
+
+              {today.habits.length > 0 && today.cw && (
+                <div className="mb-3">
+                  <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Привычки сегодня · тап чтобы отметить</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {today.habits.map(h=>{
+                      const tdow = todayDow();
+                      const week = activeCycle.weeks[today.cw-1];
+                      const val = week?.entries?.[h.id]?.[tdow];
+                      const label = val===100?'✓':val===50?'50%':val===0?'✗':val==='na'?'—':'○';
+                      const cls = val===100?'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        :val===50?'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        :val===0?'bg-red-500/10 border-red-500/30 text-red-300'
+                        :val==='na'?'bg-slate-800/40 border-slate-700 text-slate-500'
+                        :'bg-slate-800/60 border-slate-700 text-slate-300';
+                      return (
+                        <button key={h.id} onClick={()=>{
+                          const cur = val;
+                          let next;
+                          if(cur===null||cur===undefined) next=100;
+                          else if(cur===100) next=50;
+                          else if(cur===50) next=0;
+                          else if(typeof cur==='number' && cur>0) next=0;
+                          else if(cur===0) next='na';
+                          else next=null;
+                          updateCycle(c=>{
+                            const weeks=[...c.weeks];
+                            const w={...weeks[today.cw-1]};
+                            const entries={...w.entries};
+                            if(!entries[h.id]) entries[h.id]=Array(7).fill(null);
+                            else entries[h.id]=[...entries[h.id]];
+                            entries[h.id][tdow]=next;
+                            w.entries=entries; weeks[today.cw-1]=w;
+                            return {...c,weeks};
+                          });
+                        }} className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-left text-xs sm:text-sm transition active:scale-[0.98] ${cls}`}>
+                          <span className="w-6 text-center font-mono text-sm shrink-0">{label}</span>
+                          <span className="truncate flex-1">{h.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {today.overdue > 0 && (
+                  <button onClick={()=>{setActionsFilter('overdue');setView('actions');}} className="text-[10px] sm:text-xs px-2 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20">⚠ {today.overdue} просрочено</button>
+                )}
+                {today.floating.length > 0 && (
+                  <button onClick={()=>setShowFloating(true)} className="text-[10px] sm:text-xs px-2 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300 hover:border-slate-500">📋 {today.floating.length} плавающих</button>
+                )}
+                {today.tasks.length === 0 && today.overdue === 0 && today.floating.length === 0 && !today.focus && (
+                  <p className="text-[11px] sm:text-xs text-slate-500 italic">На сегодня ничего не запланировано</p>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+              <div><p className="text-[10px] sm:text-xs text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1">Период цикла</p><p className="text-sm sm:text-base text-white font-medium">{formatRu(activeCycle.startDate)} — {formatRu(end)}</p></div>
+              <div className="sm:text-right"><p className="text-[10px] sm:text-xs text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1">Сегодня</p><p className="text-sm sm:text-base text-cyan-300 font-medium">{cw?`Неделя ${cw} из 12`:(cycleStarted(activeCycle.startDate)?'Завершён':'Ещё не начат')}</p></div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4">
+              <div className="bg-gradient-to-br from-cyan-500/10 to-slate-900/80 border border-cyan-500/30 rounded-xl p-3 sm:p-4 flex items-center gap-2 sm:gap-3 col-span-2 md:col-span-1">
+                <ProgressCircle percent={overall} size={48} stroke={5}/>
+                <div><p className="text-[10px] sm:text-xs text-slate-500 mb-0.5 sm:mb-1">За цикл</p><p className="text-base sm:text-lg font-semibold text-cyan-300">{overall!==null?`${overall}%`:'—'}</p></div>
+              </div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4"><p className="text-[10px] sm:text-xs text-slate-500 mb-0.5 sm:mb-1">Неделя</p><p className="text-lg sm:text-2xl font-semibold text-white">{selectedWeek}<span className="text-slate-500 text-sm">/12</span></p></div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4"><p className="text-[10px] sm:text-xs text-slate-500 mb-0.5 sm:mb-1">Оценка</p><p className="text-lg sm:text-2xl font-semibold text-cyan-300">{weekScore!==null?`${weekScore}%`:'—'}</p></div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4"><p className="text-[10px] sm:text-xs text-slate-500 mb-0.5 sm:mb-1">Заполнено</p><p className="text-lg sm:text-2xl font-semibold text-white">{completedWeeks}<span className="text-slate-500 text-sm">/12</span></p></div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+              <h3 className="text-xs sm:text-sm font-medium text-slate-400 mb-3 sm:mb-4 uppercase tracking-wider">Цели</h3>
+              <div className="grid sm:grid-cols-2 gap-2 sm:gap-4">
+                {activeCycle.goals.map((g,i)=>{
+                  const p=getGoalDisplayPercent(g,activeCycle,i);
+                  return (
+                    <div key={g.id} className="flex items-center gap-3 p-2.5 sm:p-3 rounded-lg bg-slate-800/40 border border-slate-800 min-w-0 overflow-hidden">
+                      <ProgressCircle percent={p} size={44} stroke={4}/>
+                      <div className="flex-1 min-w-0 overflow-hidden">
+                        <p className="text-xs sm:text-sm font-medium text-white truncate">{g.title||`Цель ${i+1}`}</p>
+                        <p className="text-[10px] sm:text-xs text-slate-500 break-words line-clamp-2">{g.why||'Описание не заполнено'}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+              <div className="flex items-center justify-between mb-3 sm:mb-4">
+                <h3 className="text-xs sm:text-sm font-medium text-slate-400 uppercase tracking-wider">Недели</h3>
+                <button onClick={()=>setView('week')} className="text-[10px] sm:text-xs text-cyan-400 hover:text-cyan-300">Открыть →</button>
+              </div>
+              <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 sm:gap-2">
+                {activeCycle.weeks.map((w,i)=>{
+                  const score=calcWeekOverall(w,activeCycle);
+                  const isActive=selectedWeek===i+1;
+                  const isCur=cw===i+1;
+                  return (
+                    <button key={i} onClick={()=>{setSelectedWeek(i+1);setView('week');}}
+                      className={`aspect-square rounded-lg flex flex-col items-center justify-center text-[10px] sm:text-xs font-medium transition relative ${isActive?'bg-cyan-500/20 border-2 border-cyan-400 text-cyan-300':score!==null?'bg-slate-800 border border-slate-700 text-slate-300 hover:border-slate-500':'bg-slate-900 border border-slate-800 text-slate-600 hover:border-slate-700'}`}>
+                      {isCur&&<span className="absolute top-0.5 right-1 w-1.5 h-1.5 bg-cyan-400 rounded-full"></span>}
+                      <span>{i+1}</span>{score!==null&&<span className="text-[9px] sm:text-[10px] opacity-70">{score}%</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      const renderCycles=()=>(
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+          <div className="flex items-center justify-between mb-4 sm:mb-6 gap-2">
+            <h2 className="text-lg sm:text-xl font-semibold text-white">Мои циклы</h2>
+            <button onClick={createCycle} className="px-3 sm:px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-900 text-xs sm:text-sm font-semibold rounded-lg">+ Новый</button>
+          </div>
+          {data.cycles.length===0?<p className="text-slate-500 text-center py-12">Пока нет циклов</p>:(
+            <div className="space-y-2 sm:space-y-3">
+              {data.cycles.slice().reverse().map(c=>{
+                const isActive=c.id===data.activeCycleId;
+                const score=calcCycleOverall(c);
+                const end=cycleEndDate(c.startDate);
+                return (
+                  <div key={c.id} className={`w-full text-left p-3 sm:p-4 rounded-xl border transition ${isActive?'bg-cyan-500/10 border-cyan-500/40 shadow-glow-sm':'bg-slate-900/80 border-slate-800 hover:border-slate-600'}`}>
+                    <div className="flex items-center gap-2">
+                      <button onClick={()=>selectCycle(c.id)} className="flex-1 text-left min-w-0">
+                        <input value={c.title} onChange={e=>renameCycle(c.id,e.target.value)} onClick={e=>e.stopPropagation()} className="bg-transparent text-sm sm:text-base text-white font-medium w-full focus:outline-none focus:border-b focus:border-cyan-500/50"/>
+                        <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5">{c.startDate&&`${formatRuShort(c.startDate)} — ${formatRuShort(end)}`}{score!==null&&` · ${score}%`}</p>
+                      </button>
+                      {isActive&&<span className="text-[10px] sm:text-xs text-cyan-400 font-medium shrink-0 hidden sm:inline">Активный</span>}
+                      <button onClick={()=>{selectCycle(c.id);setView('setup');}} className="text-slate-500 hover:text-cyan-400 px-1.5 sm:px-2 shrink-0" title="Настройка">⚙</button>
+                      <button onClick={()=>setShowDuplicate(c.id)} className="text-slate-500 hover:text-cyan-400 px-1.5 sm:px-2 shrink-0" title="Дублировать">⧉</button>
+                      <button onClick={()=>deleteCycle(c.id)} className="text-slate-600 hover:text-red-400 px-1.5 sm:px-2 text-lg leading-none shrink-0" title="Удалить">×</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+
+      // ============ SETUP ============
+      const renderSetup=()=>{
+        if(!activeCycle)return null;
+        const setGoalField=(i,f,v)=>{const goals=[...activeCycle.goals];goals[i]={...goals[i],[f]:v};updateCycle({goals});};
+        const setGoalActions=(i,actions)=>setGoalField(i,'actions',actions);
+        const addAction=i=>setGoalActions(i,[...activeCycle.goals[i].actions,{
+          id:generateId(),text:'',weeks:[],date:'',targetDays:1,progress:{},weekAuto:false,
+          habitId:null,habitTargetPercent:null,dayOfWeek:null,plannedDays:{},priority:'normal',optional:false
+        }]);
+        const updateAction=(gi,ai,patch)=>{
+          const a=activeCycle.goals[gi].actions[ai];
+          const merged={...a,...patch};
+          if('weeks' in patch) merged.weekAuto=false;
+          if('date' in patch && !('weeks' in patch)){
+            if(patch.date && (merged.weekAuto===true || !merged.weeks || !merged.weeks.length)){
+              const autoWeek=dateToWeek(activeCycle.startDate,patch.date);
+              if(autoWeek){merged.weeks=[autoWeek];merged.weekAuto=true;}
+            }
+          }
+          if('habitId' in patch){ if(patch.habitId){ merged.weeks=[];merged.targetDays=1;merged.dayOfWeek=null;merged.plannedDays={}; } }
+          setGoalActions(gi,activeCycle.goals[gi].actions.map((x,idx)=>idx===ai?merged:x));
+        };
+        const removeAction=(gi,ai)=>setGoalActions(gi,activeCycle.goals[gi].actions.filter((_,idx)=>idx!==ai));
+        const removeHabit=(i)=>{const habits=activeCycle.habits.filter((_,idx)=>idx!==i);updateCycle({habits});};
+        const updateHabit=(i,patch)=>{const habits=[...activeCycle.habits];habits[i]={...habits[i],...patch};updateCycle({habits});};
+        const moveHabit=(i,dir)=>{const habits=[...activeCycle.habits];const j=i+dir;if(j<0||j>=habits.length)return;[habits[i],habits[j]]=[habits[j],habits[i]];updateCycle({habits});};
+        const addHabit=()=>updateCycle({habits:[...activeCycle.habits,{id:generateId(),name:'Новая привычка',goalId:null,targetCount:null,weeks:[]}]});
+        const toggleGoalExpanded = (i) => setExpandedGoals(e => ({...e, [i]: !e[i]}));
+        const end=cycleEndDate(activeCycle.startDate);
+
+        return (
+          <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5 sm:space-y-8">
+            <div>
+              <h2 className="text-lg sm:text-xl font-semibold text-white mb-1">Настройка цикла</h2>
+              <p className="text-sm text-slate-500 mb-2">Заполни вводную часть</p>
+              <div className="text-[11px] sm:text-xs text-slate-500 bg-slate-800/40 border border-slate-800 rounded-lg p-2.5 leading-relaxed">
+                Порядок: <span className="text-cyan-400/90">1)</span> название и даты → <span className="text-cyan-400/90">2)</span> 4 цели → <span className="text-cyan-400/90">3)</span> 5–10 привычек → <span className="text-cyan-400/90">4)</span> действия по целям с неделями. Остальное можно позже.
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-3">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">Название</label>
+              <input value={activeCycle.title} onChange={e=>updateCycle({title:e.target.value})} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 sm:px-4 py-2.5 text-sm sm:text-base text-white focus:outline-none focus:border-cyan-500/50"/>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 pt-2">
+                <div>
+                  <label className="text-xs text-slate-400 uppercase tracking-wider block mb-1.5">Дата старта</label>
+                  <input type="date" value={activeCycle.startDate||''} onChange={e=>updateCycle({startDate:e.target.value})} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-cyan-500/50"/>
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 uppercase tracking-wider block mb-1.5">Конец</label>
+                  <div className="w-full bg-slate-900/50 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-400">{end?formatRu(end):'—'}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-3">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">3 цитаты</label>
+              {activeCycle.quotes.map((q,i)=>(
+                <input key={i} value={q} onChange={e=>{const quotes=[...activeCycle.quotes];quotes[i]=e.target.value;updateCycle({quotes});}} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 sm:px-4 py-2.5 text-white text-sm focus:outline-none focus:border-cyan-500/50" placeholder={`Цитата ${i+1}`}/>
+              ))}
+            </div>
+
+            <div className="space-y-4">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">4 цели и задачи</label>
+              {activeCycle.goals.map((g,i)=>{
+                const isExpanded = !!expandedGoals[i];
+                return (
+                  <div key={g.id} className="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden">
+                    <div className="flex items-center gap-2 p-3 sm:p-5">
+                      <button onClick={()=>toggleGoalExpanded(i)} className="text-slate-500 hover:text-cyan-400 shrink-0 text-sm px-1">{isExpanded?'▾':'▸'}</button>
+                      <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 text-xs flex items-center justify-center font-bold shrink-0">{i+1}</span>
+                      <input value={g.title} onChange={e=>setGoalField(i,'title',e.target.value)} className="flex-1 min-w-0 bg-transparent border-b border-slate-700 px-1 py-1 text-sm sm:text-base text-white font-medium focus:outline-none focus:border-cyan-500" placeholder="Название цели"/>
+                      <span className="text-[10px] text-slate-600 shrink-0">{(g.actions||[]).length} задач</span>
+                    </div>
+                    {isExpanded && (
+                      <div className="px-3 sm:px-5 pb-3 sm:pb-5 space-y-3">
+                        <textarea value={g.why} onChange={e=>setGoalField(i,'why',e.target.value)} rows={2} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none" placeholder="Почему это важно?"/>
+                        <textarea value={g.whatChanges} onChange={e=>setGoalField(i,'whatChanges',e.target.value)} rows={2} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none" placeholder="Что изменится?"/>
+                        <div className="pt-2 border-t border-slate-800">
+                          <div className="flex items-center justify-between mb-2">
+                            <p className="text-xs text-slate-500">Задачи</p>
+                            <button onClick={()=>addAction(i)} className="text-xs text-cyan-400 hover:text-cyan-300">+ задача</button>
+                          </div>
+                          <p className="text-[10px] text-slate-600 mb-2">
+                            <span className="block">Обычная: недели/дни/план. Отмечается по дням в «Неделе».</span>
+                            <span className="block">🔗 <span className="text-cyan-400/80">Источник = привычка</span>: % возьмётся из неё, задача НЕ появится в неделе.</span>
+                            <span className="block">◇ <span className="text-slate-400">Опциональная</span>: не тянет вниз, если не сделана; учитывается только когда выполнена.</span>
+                          </p>
+                          {g.actions.length===0 && <p className="text-xs text-slate-600 italic py-1">Нет задач.</p>}
+                          <div className="space-y-2">
+                            {g.actions.map((a,ai)=>{
+                              const isSrc=!!a.habitId;
+                              const isOpt=!!a.optional;
+                              const overrideWeeks=Object.keys(a.plannedDays||{}).map(Number);
+                              const isHigh = a.priority==='high';
+                              return (
+                                <div key={a.id} className={`p-2 rounded-lg border ${isSrc?'bg-cyan-500/5 border-cyan-500/20':isHigh?'bg-amber-500/5 border-amber-500/20':isOpt?'bg-slate-800/40 border-slate-700':'bg-slate-800/30 border-slate-800'}`}>
+                                  <div className="flex items-center gap-1.5 mb-1.5">
+                                    {isSrc && <span className="text-cyan-400 text-xs shrink-0">🔗</span>}
+                                    {isHigh && <span className="text-amber-400 text-xs shrink-0" title="Приоритет">🔥</span>}
+                                    {isOpt && <span className="text-slate-400 text-xs shrink-0" title="Опциональная">◇</span>}
+                                    <input value={a.text} onChange={e=>updateAction(i,ai,{text:e.target.value})} className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white focus:outline-none focus:border-cyan-500/50" placeholder={isSrc?'Например: посещаемость пар ≥80%':'Что сделать'}/>
+                                    <select value={a.priority||'normal'} onChange={e=>updateAction(i,ai,{priority:e.target.value})} className="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-xs text-white focus:outline-none focus:border-cyan-500/50 shrink-0" title="Приоритет">
+                                      <option value="normal">—</option>
+                                      <option value="high">🔥</option>
+                                    </select>
+                                    <button onClick={()=>updateAction(i,ai,{optional:!a.optional})}
+                                      className={`px-1.5 py-1 rounded text-xs shrink-0 border transition ${a.optional?'bg-slate-700 border-slate-500 text-slate-200':'bg-slate-800 border-slate-700 text-slate-500 hover:text-slate-300'}`}
+                                      title={a.optional?'Опциональная — не считается в % если не сделана. Клик — сделать обычной':'Сделать опциональной (◇) — не тянет вниз если не сделана'}>
+                                      ◇
+                                    </button>
+                                    <button onClick={()=>removeAction(i,ai)} className="text-slate-600 hover:text-red-400 text-lg leading-none px-1 shrink-0">×</button>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5 items-center text-[11px]">
+                                    <span className="text-slate-500">🔗 Источник:</span>
+                                    <select value={a.habitId||''} onChange={e=>updateAction(i,ai,{habitId:e.target.value||null})} className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500/50 max-w-[160px]">
+                                      <option value="">— обычная —</option>
+                                      {activeCycle.habits.map(h=>(<option key={h.id} value={h.id}>{h.name}</option>))}
+                                    </select>
+                                    {isSrc ? (
+                                      <>
+                                        <span className="text-slate-500 ml-1">Порог:</span>
+                                        <input type="number" min="1" max="100" value={a.habitTargetPercent||''} placeholder="80" onChange={e=>updateAction(i,ai,{habitTargetPercent:e.target.value?Math.min(100,Math.max(1,parseInt(e.target.value)||1)):null})} className="w-14 bg-slate-800 border border-slate-700 rounded px-1 py-1 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/>
+                                        <span className="text-slate-500">%</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="text-slate-500 ml-1">Недели:</span>
+                                        <WeeksInput value={a.weeks} onChange={weeks=>updateAction(i,ai,{weeks})} className="w-20 sm:w-24 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-cyan-500/50" placeholder="1-12/all"/>
+                                        <span className="text-slate-500">Дн:</span>
+                                        <input type="number" min="1" max="7" value={a.targetDays||1} onChange={e=>updateAction(i,ai,{targetDays:Math.max(1,Math.min(7,parseInt(e.target.value)||1))})} className="w-10 bg-slate-800 border border-slate-700 rounded px-1 py-1 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/>
+                                        <span className="text-slate-500">По умолч.:</span>
+                                        <select value={a.dayOfWeek??''} onChange={e=>updateAction(i,ai,{dayOfWeek:e.target.value===''?null:parseInt(e.target.value)})} className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-cyan-500/50">
+                                          <option value="">—</option>
+                                          {DAYS.map((d,di)=>(<option key={di} value={di}>{d}</option>))}
+                                        </select>
+                                        <input type="date" value={a.date||''} onChange={e=>updateAction(i,ai,{date:e.target.value})} className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-500/50"/>
+                                      </>
+                                    )}
+                                  </div>
+                                  {overrideWeeks.length>0 && !isSrc && (<p className="text-[10px] text-amber-400/60 mt-1">✏️ план на {overrideWeeks.length} нед.: {overrideWeeks.slice(0,5).join(', ')}{overrideWeeks.length>5?'…':''}</p>)}
+                                  {a.weekAuto && a.weeks && a.weeks.length===1 && activeCycle.startDate && (<p className="text-[10px] text-cyan-400/60 mt-1">✨ авто: неделя {a.weeks[0]}</p>)}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-400 uppercase tracking-wider">Привычки</label>
+                <button onClick={addHabit} className="text-xs text-cyan-400 hover:text-cyan-300">+ Добавить</button>
+              </div>
+              <p className="text-[10px] text-slate-600">«🎯/нед» — сколько дней в неделю = 100%. «Цель» — для подсчёта в итогах. «Недели» — <code className="text-cyan-400/70">1-3,9-12</code> или пусто = все 12.</p>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-800">
+                      <th className="w-14 px-1 py-2 text-left">#</th>
+                      <th className="px-1 py-2 text-left">Привычка</th>
+                      <th className="w-20 px-1 py-2 text-center">🎯/нед</th>
+                      <th className="w-40 px-1 py-2 text-left">Цель</th>
+                      <th className="w-32 px-1 py-2 text-center">Недели</th>
+                      <th className="w-8"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeCycle.habits.map((h,i)=>(
+                      <tr key={h.id} className="border-b border-slate-800/50">
+                        <td className="px-1 py-1"><div className="flex items-center gap-0.5"><button onClick={()=>moveHabit(i,-1)} disabled={i===0} className="text-slate-600 hover:text-cyan-400 disabled:opacity-20 text-xs px-0.5">↑</button><span className="text-xs text-slate-500 w-4 text-center">{i+1}</span><button onClick={()=>moveHabit(i,1)} disabled={i===activeCycle.habits.length-1} className="text-slate-600 hover:text-cyan-400 disabled:opacity-20 text-xs px-0.5">↓</button></div></td>
+                        <td className="px-1 py-1"><input value={h.name} onChange={e=>updateHabit(i,{name:e.target.value})} className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white focus:outline-none focus:border-cyan-500/50"/></td>
+                        <td className="px-1 py-1"><input type="number" min="1" max="7" value={h.targetCount||''} placeholder="—" onChange={e=>updateHabit(i,{targetCount:e.target.value?parseInt(e.target.value):null})} className="w-full bg-slate-800 border border-slate-700 rounded px-1 py-1.5 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/></td>
+                        <td className="px-1 py-1">
+                          <select value={h.goalId||''} onChange={e=>updateHabit(i,{goalId:e.target.value||null})} className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-cyan-500/50">
+                            <option value="">— без цели —</option>
+                            {activeCycle.goals.map((g,gi)=>(<option key={g.id} value={g.id}>{g.title||`Цель ${gi+1}`}</option>))}
+                          </select>
+                        </td>
+                        <td className="px-1 py-1"><WeeksInput value={h.weeks||[]} onChange={weeks=>updateHabit(i,{weeks})} placeholder="все" className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/></td>
+                        <td className="px-1 py-1 text-center"><button onClick={()=>removeHabit(i)} className="text-slate-600 hover:text-red-400 text-lg leading-none">×</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden space-y-2">
+                {activeCycle.habits.map((h,i)=>(
+                  <div key={h.id} className="bg-slate-800/40 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                    <div className="flex items-center gap-1">
+                      <div className="flex flex-col text-[10px] text-slate-600 shrink-0">
+                        <button onClick={()=>moveHabit(i,-1)} disabled={i===0} className="disabled:opacity-20 leading-none py-0.5">↑</button>
+                        <button onClick={()=>moveHabit(i,1)} disabled={i===activeCycle.habits.length-1} className="disabled:opacity-20 leading-none py-0.5">↓</button>
+                      </div>
+                      <span className="text-xs text-slate-500 w-4 text-center">{i+1}</span>
+                      <input value={h.name} onChange={e=>updateHabit(i,{name:e.target.value})} className="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-white focus:outline-none focus:border-cyan-500/50"/>
+                      <button onClick={()=>removeHabit(i)} className="text-slate-600 hover:text-red-400 text-lg leading-none px-1 shrink-0">×</button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pl-6">
+                      <input type="number" min="1" max="7" value={h.targetCount||''} placeholder="🎯" onChange={e=>updateHabit(i,{targetCount:e.target.value?parseInt(e.target.value):null})} className="w-14 bg-slate-800 border border-slate-700 rounded px-1 py-1 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/>
+                      <WeeksInput value={h.weeks||[]} onChange={weeks=>updateHabit(i,{weeks})} placeholder="недели" className="w-24 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-cyan-500/50"/>
+                      <select value={h.goalId||''} onChange={e=>updateHabit(i,{goalId:e.target.value||null})} className="flex-1 min-w-[120px] bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-cyan-500/50">
+                        <option value="">— без цели —</option>
+                        {activeCycle.goals.map((g,gi)=>(<option key={g.id} value={g.id}>{g.title||`Цель ${gi+1}`}</option>))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-2">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">Сложности и как преодолеть</label>
+              <textarea value={activeCycle.obstacles||''} onChange={e=>updateCycle({obstacles:e.target.value})} rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none"/>
+              <p className="text-[10px] text-slate-600">💡 Плавающие задачи — кнопка 📋 в правом нижнем углу.</p>
+            </div>
+          </div>
+        );
+      };
+
+      // ============ WEEK ============
+      const renderWeek=()=>{
+        if(!activeCycle)return null;
+        const week=activeCycle.weeks[selectedWeek-1];
+        const overall=calcWeekOverall(week,activeCycle);
+        const range=activeCycle.startDate?weekDateRange(activeCycle.startDate,selectedWeek):null;
+        const cw=currentWeekNum(activeCycle.startDate);
+        const focus = activeCycle.focus && activeCycle.focus.week === selectedWeek ? activeCycle.focus.text : null;
+        const setFocus=(text)=>{updateCycle(c=>({...c, focus: { week: selectedWeek, text }}));};
+        const setEntry=(habitId,day,value)=>{
+          updateCycle(c=>{
+            const weeks=[...c.weeks];const w={...weeks[selectedWeek-1]};const entries={...w.entries};
+            if(!entries[habitId])entries[habitId]=Array(7).fill(null);else entries[habitId]=[...entries[habitId]];
+            entries[habitId][day]=value;w.entries=entries;weeks[selectedWeek-1]=w;
+            return {...c,weeks};
+          });
+        };
+        const cycleValue=(habitId,day)=>{
+          if(cellEdit) return;
+          const cur=week.entries[habitId]?.[day];
+          if(cur===null||cur===undefined)setEntry(habitId,day,100);
+          else if(cur===100)setEntry(habitId,day,50);
+          else if(cur===50)setEntry(habitId,day,0);
+          else if(typeof cur==='number' && cur>0) setEntry(habitId,day,0);
+          else if(cur===0)setEntry(habitId,day,'na');
+          else setEntry(habitId,day,null);
+        };
+        const openCellEdit=(habitId,day,cur)=>{
+          const draft = (cur==='na' || cur===null || cur===undefined) ? '' : String(cur);
+          setCellEdit({habitId, day, draft});
+        };
+        const saveCellEdit=()=>{
+          if(!cellEdit) return;
+          const {habitId, day, draft} = cellEdit;
+          const t = String(draft).trim().toLowerCase();
+          if(t==='' || t==='null' || t==='clear') setEntry(habitId, day, null);
+          else if(t==='na' || t==='-') setEntry(habitId, day, 'na');
+          else {
+            const num = parseFloat(t.replace(',', '.'));
+            if(Number.isFinite(num)) setEntry(habitId, day, Math.min(100, Math.max(0, Math.round(num))));
+          }
+          setCellEdit(null);
+        };
+        const getCellClass=v=>{
+          if(v==='na')return'cell-na text-slate-600';
+          if(v===100)return'cell-done text-emerald-400';
+          if(typeof v==='number'&&v>0)return'cell-partial text-amber-400';
+          if(v===0)return'cell-empty text-red-400';
+          return'text-slate-600 hover:bg-slate-800';
+        };
+        const getCellContent=v=>{
+          if(v==='na')return'—';
+          if(v===100)return'✓';
+          if(v===0)return'✗';
+          if(typeof v==='number')return`${v}%`;
+          return'';
+        };
+        const weekActions=activeCycle.goals.flatMap((g,gi)=>
+          (g.actions||[])
+            .filter(a=>!a.habitId&&(a.weeks||[]).includes(selectedWeek))
+            .map(a=>({...a,goalId:g.id,goalTitle:g.title||`Цель ${gi+1}`}))
+        );
+        const visibleHabits = (activeCycle.habits||[]).filter(h => showInactiveHabits || isHabitActiveInWeek(h, selectedWeek));
+        const hiddenInactiveCount = (activeCycle.habits||[]).filter(h => !isHabitActiveInWeek(h, selectedWeek)).length;
+        return (
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-3 sm:space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <button onClick={()=>setSelectedWeek(Math.max(1,selectedWeek-1))} disabled={selectedWeek===1} className="w-10 h-10 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 hover:text-white disabled:opacity-30">‹</button>
+                <div><h2 className="text-base sm:text-xl font-semibold text-white">Неделя {selectedWeek}</h2><p className="text-[10px] sm:text-xs text-slate-500">{range?`${formatRuShort(range.start)} – ${formatRuShort(range.end)} · `:''}из 12</p></div>
+                <button onClick={()=>setSelectedWeek(Math.min(12,selectedWeek+1))} disabled={selectedWeek===12} className="w-10 h-10 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 hover:text-white disabled:opacity-30">›</button>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right"><p className="text-[10px] sm:text-xs text-slate-500">Общая</p><p className="text-lg sm:text-2xl font-semibold text-cyan-300">{overall!==null?`${overall}%`:'—'}</p></div>
+                <ProgressCircle percent={overall} size={52} stroke={5}/>
+              </div>
+            </div>
+            {hiddenInactiveCount > 0 && (
+              <button onClick={()=>setShowInactiveHabits(v=>!v)} className="text-[10px] sm:text-xs text-slate-500 hover:text-slate-300">
+                {showInactiveHabits ? `Скрыть неактивные (${hiddenInactiveCount})` : `Показать неактивные (${hiddenInactiveCount})`}
+              </button>
+            )}
+
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 sm:p-3">
+              <p className="text-[10px] text-amber-400 uppercase tracking-wider mb-1">🎯 Фокус недели</p>
+              <input value={focus||''} onChange={e=>setFocus(e.target.value)} placeholder="Одна главная задача на эту неделю…" className="w-full bg-transparent text-sm sm:text-base text-amber-100 placeholder-amber-400/30 focus:outline-none font-medium"/>
+            </div>
+
+            <div className="flex flex-wrap gap-2 sm:gap-4 text-[10px] sm:text-xs text-slate-500">
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded cell-done border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-[9px]">✓</span>100%</span>
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded cell-partial border border-amber-500/30 flex items-center justify-center text-amber-400 text-[9px]">%</span>Частично</span>
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded cell-empty border border-red-500/20 flex items-center justify-center text-red-400 text-[9px]">✗</span>0%</span>
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded cell-na border border-slate-700 flex items-center justify-center text-slate-600 text-[9px]">—</span>Не учит.</span>
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-300 text-[9px]">✓</span>вып.</span>
+              <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 rounded bg-amber-500/10 border border-amber-500/40 flex items-center justify-center text-amber-300 text-[9px]">•</span>план</span>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/80 -mx-3 sm:mx-0">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-800">
+                    <th className="text-left px-2 sm:px-4 py-2 sm:py-3 text-slate-400 font-medium sticky left-0 bg-slate-900 w-[28vw] max-w-[120px] sm:w-auto sm:max-w-none sm:min-w-[180px] text-[11px] sm:text-sm">Привычка</th>
+                    {DAYS.map(d=><th key={d} className="px-0.5 sm:px-2 py-2 sm:py-3 text-center text-slate-400 font-medium w-10 sm:w-14 text-[10px] sm:text-sm">{d}</th>)}
+                    <th className="px-1 sm:px-3 py-2 sm:py-3 text-center text-cyan-400 font-medium w-11 sm:w-16 text-[10px] sm:text-sm">%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleHabits.map((h,hi)=>{
+                    const active=isHabitActiveInWeek(h,selectedWeek);
+                    const entries=week.entries[h.id]||Array(7).fill(null);
+                    const percent=active?calcHabitWeekPercent(entries,h.targetCount):null;
+                    const gt=goalTitle(h.goalId);
+                    const doneDays=entries.reduce((acc,v)=>{
+                      if(v==='na'||v===null||v===undefined) return acc;
+                      if(typeof v==='number') return acc + Math.max(0, Math.min(100, v)) / 100;
+                      return acc;
+                    },0);
+                    return (
+                      <tr key={h.id} className={`border-b border-slate-800/50 ${active?'hover:bg-slate-800/20':'opacity-50'}`}>
+                        <td className="px-2 sm:px-4 py-2 text-slate-300 sticky left-0 bg-slate-900/95 font-medium text-[11px] sm:text-sm max-w-[28vw] sm:max-w-none">
+                          <div className="truncate" title={h.name}>
+                            <span className="text-slate-600 text-[9px] sm:text-xs mr-1">{hi+1}</span>
+                            {h.name}
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                            {h.targetCount&&<span className="text-[9px] text-amber-400/70">🎯{h.targetCount}</span>}
+                            {!active && <span className="text-[9px] text-slate-600">◦</span>}
+                            {gt&&<span className="hidden sm:inline text-[9px] text-cyan-400/70 truncate max-w-[140px]">→ {gt}</span>}
+                            {h.goalId&&<span className="sm:hidden text-[9px] text-cyan-400/60">#{(activeCycle.goals.findIndex(g=>g.id===h.goalId)+1)||'?'}</span>}
+                          </div>
+                        </td>
+                        {entries.map((v,day)=>(
+                          <td key={day} className="px-0.5 sm:px-1 py-0.5 sm:py-1">
+                            <button
+                              type="button"
+                              disabled={!active}
+                              onClick={()=>{ if(active && !window.__12wyLongPress) cycleValue(h.id, day); window.__12wyLongPress=false; }}
+                              onContextMenu={e=>{ e.preventDefault(); if(active) openCellEdit(h.id, day, v); }}
+                              onDoubleClick={e=>{ e.preventDefault(); if(active) openCellEdit(h.id, day, v); }}
+                              onTouchStart={()=>{
+                                if(!active) return;
+                                window.__12wyLP = setTimeout(()=>{
+                                  window.__12wyLongPress = true;
+                                  openCellEdit(h.id, day, v);
+                                }, 450);
+                              }}
+                              onTouchEnd={()=>{ clearTimeout(window.__12wyLP); }}
+                              onTouchMove={()=>{ clearTimeout(window.__12wyLP); }}
+                              className={`w-full h-11 sm:h-10 rounded-md border border-slate-800 flex items-center justify-center text-[11px] sm:text-xs font-medium transition ${active?getCellClass(v):'bg-slate-900/40 text-slate-700 cursor-not-allowed'}`}>
+                              {active?getCellContent(v):'◦'}
+                            </button>
+                          </td>
+                        ))}
+                        <td className="px-1 sm:px-2 py-2 text-center">
+                          {active ? (<><p className={`font-mono font-medium text-xs sm:text-sm ${percent===null?'text-slate-600':percent>=80?'text-emerald-400':percent>=50?'text-cyan-400':'text-amber-400'}`}>{percent!==null?`${percent}%`:'—'}</p>{h.targetCount&&<p className="text-[9px] sm:text-[10px] text-slate-600">{doneDays.toFixed(doneDays%1?1:0)}/{h.targetCount}</p>}</>) : <span className="text-[10px] text-slate-700">—</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {weekActions.length>0 && (
+                    <tr className="bg-slate-800/40">
+                      <td colSpan={9} className="px-2 sm:px-4 py-2 text-[10px] sm:text-[11px] font-medium text-cyan-300 uppercase tracking-wider sticky left-0 bg-slate-800/80">✦ Задачи</td>
+                    </tr>
+                  )}
+
+                  {weekActions.map(a=>{
+                    const days=(a.progress&&a.progress[selectedWeek])||[];
+                    const doneDays=days.filter(Boolean).length;
+                    const target=a.targetDays||1;
+                    const percent=calcActionPercent(a,selectedWeek,cw,cycleStarted(activeCycle.startDate));
+                    const isFuture=cycleStarted(activeCycle.startDate)&&cw&&selectedWeek>cw;
+                    const planned=effectivePlannedDays(a,selectedWeek);
+                    const isOverride=hasPlanOverride(a,selectedWeek);
+                    const overrideDiffers = isOverride && a.dayOfWeek!=null;
+                    const isHigh = a.priority==='high';
+                    const isOpt = !!a.optional;
+                    const optDim = isOpt && doneDays === 0;
+                    return (
+                      <tr key={`${a.goalId}:${a.id}`} className={`border-b border-slate-800/50 ${isHigh?'bg-amber-500/5 hover:bg-amber-500/10':isOpt?'bg-slate-800/30 hover:bg-slate-800/50':'bg-cyan-500/5 hover:bg-cyan-500/10'} ${optDim?'opacity-70':''}`}>
+                        <td className="px-2 sm:px-4 py-2 text-slate-300 sticky left-0 bg-slate-900/95 font-medium text-[11px] sm:text-sm max-w-[28vw] sm:max-w-none">
+                          <div className="truncate" title={a.text||''}>
+                            {isHigh && <span className="text-amber-400 text-[10px] mr-0.5">🔥</span>}
+                            <span className={isOpt?'text-slate-500':'text-cyan-400'}>{isOpt?'◇':'✦'}</span>
+                            <span className="ml-1">{a.text||'(без описания)'}</span>
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5 flex-wrap text-[9px] text-slate-600">
+                            {isOpt && <span className="text-slate-500">опц.</span>}
+                            <span className="hidden sm:inline text-cyan-400/70 truncate max-w-[120px]">→ {a.goalTitle}</span>
+                            <span className="sm:hidden text-cyan-400/60">#{(activeCycle.goals.findIndex(g=>g.id===a.goalId)+1)||'?'}</span>
+                            <span>🎯{target}</span>
+                            {planned.length>0 && <span className="hidden sm:inline">· {planned.map(d=>DAYS[d]).join(',')}</span>}
+                            {overrideDiffers && <button onClick={()=>resetActionPlan(a.goalId,a.id,selectedWeek)} className="text-cyan-400/70 hover:text-cyan-300">↺</button>}
+                          </div>
+                        </td>
+                        {DAYS.map((d,day)=>{
+                          const done=!!days[day];
+                          const isPlanned=planned.includes(day);
+                          return (
+                            <td key={day} className="px-0.5 sm:px-1 py-0.5 sm:py-1">
+                              <button onClick={()=>toggleActionDay(a.goalId,a.id,selectedWeek,day)}
+                                onContextMenu={e=>{e.preventDefault();toggleActionPlanned(a.goalId,a.id,selectedWeek,day);}}
+                                className={`w-full h-11 sm:h-10 rounded-md border flex items-center justify-center text-[11px] sm:text-xs font-medium transition
+                                  ${done?'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                                    :isPlanned?'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                                    :isFuture?'bg-slate-800/30 border-slate-800 text-slate-700'
+                                    :'bg-slate-800/50 border-slate-800 text-slate-600'}`}>
+                                {done?'✓':(isPlanned?'•':'')}
+                              </button>
+                            </td>
+                          );
+                        })}
+                        <td className="px-1 sm:px-2 py-2 text-center">
+                          <p className={`font-mono font-medium text-xs sm:text-sm ${percent===null?'text-slate-600':isOpt&&percent===0?'text-slate-600':percent>=100?'text-emerald-400':percent>=50?'text-cyan-400':'text-amber-400'}`}>{percent!==null?`${percent}%`:'—'}</p>
+                          <p className="text-[9px] sm:text-[10px] text-slate-600">{doneDays}/{target}</p>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-800/40">
+                    <td className="px-2 sm:px-4 py-2 sm:py-3 text-slate-400 font-medium sticky left-0 bg-slate-800/80 text-xs sm:text-sm">Общая</td>
+                    <td colSpan={7}></td>
+                    <td className="px-1 sm:px-2 py-2 sm:py-3 text-center"><span className="font-mono font-semibold text-cyan-300 text-sm sm:text-base">{overall!==null?`${overall}%`:'—'}</span></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p className="text-[10px] sm:text-xs text-slate-600 text-center">
+              Привычки: тап ✓→50%→✗→— · <span className="text-cyan-400/80">двойной тап / ПКМ — точный %</span> · Задачи: тап = выполнено
+            </p>
+
+            {cellEdit && (
+              <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={()=>setCellEdit(null)}>
+                <div className="bg-slate-900 border border-slate-700 rounded-xl p-5 max-w-xs w-full space-y-4 shadow-xl" onClick={e=>e.stopPropagation()}>
+                  <h3 className="text-base font-semibold text-white">Процент выполнения</h3>
+                  <p className="text-xs text-slate-500">Число 0–100, или <span className="text-slate-400">na</span> (не учитывается), или пусто (сброс)</p>
+                  <input
+                    autoFocus
+                    inputMode="decimal"
+                    value={cellEdit.draft}
+                    onChange={e=>setCellEdit({...cellEdit, draft: e.target.value})}
+                    onKeyDown={e=>{ if(e.key==='Enter') saveCellEdit(); if(e.key==='Escape') setCellEdit(null); }}
+                    className="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-3 text-white text-center text-xl font-mono focus:outline-none focus:border-cyan-500"
+                    placeholder="77"
+                  />
+                  <div className="grid grid-cols-4 gap-2">
+                    {[0,25,50,75,100].map(n=>(
+                      <button key={n} type="button" onClick={()=>setCellEdit({...cellEdit, draft:String(n)})} className="py-2 rounded-lg bg-slate-800 text-slate-300 text-sm hover:bg-slate-700">{n}</button>
+                    ))}
+                    <button type="button" onClick={()=>setCellEdit({...cellEdit, draft:'na'})} className="py-2 rounded-lg bg-slate-800 text-slate-400 text-sm hover:bg-slate-700">na</button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={()=>setCellEdit(null)} className="flex-1 py-2.5 rounded-lg bg-slate-800 text-slate-300">Отмена</button>
+                    <button type="button" onClick={saveCellEdit} className="flex-1 py-2.5 rounded-lg bg-cyan-500 text-slate-900 font-semibold">Сохранить</button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      // ============ ACTIONS ============
+      const renderActions=()=>{
+        if(!activeCycle)return null;
+        const cw=currentWeekNum(activeCycle.startDate);
+        const started=cycleStarted(activeCycle.startDate);
+        const allActions=activeCycle.goals.flatMap((g,gi)=>(g.actions||[]).filter(a=>!a.habitId).map(a=>({...a,goalId:g.id,goalTitle:g.title||`Цель ${gi+1}`})));
+
+        const isOverdue=a=>{if(!cw)return false;if(a.optional)return false;return (a.weeks||[]).some(w=>w<cw&&((a.progress?.[w]||[]).filter(Boolean).length)<(a.targetDays||1));};
+        const isComplete=a=>{if(!a.weeks||!a.weeks.length)return false;const past=a.weeks.filter(w=>!cw||w<=cw);if(!past.length)return false;return past.every(w=>((a.progress?.[w]||[]).filter(Boolean).length)>=(a.targetDays||1));};
+
+        const filters=[
+          ['all','Все',allActions.length],
+          ['noweek','Без недели',allActions.filter(a=>!(a.weeks||[]).length).length],
+          ['overdue','Просроченные',allActions.filter(isOverdue).length],
+          ['done','Выполненные',allActions.filter(isComplete).length],
+          ['optional','◇ Опциональные',allActions.filter(a=>a.optional).length],
+        ];
+        const filtered=allActions.filter(a=>{
+          if(actionsFilter==='noweek')return !(a.weeks||[]).length;
+          if(actionsFilter==='overdue')return isOverdue(a);
+          if(actionsFilter==='done')return isComplete(a);
+          if(actionsFilter==='optional')return a.optional;
+          return true;
+        });
+        const grouped={};
+        filtered.forEach(a=>{ if(!grouped[a.goalId])grouped[a.goalId]={title:a.goalTitle,actions:[]}; grouped[a.goalId].actions.push(a); });
+        Object.values(grouped).forEach(g => g.actions.sort((x,y)=>(y.priority==='high'?1:0)-(x.priority==='high'?1:0)));
+
+        return (
+          <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-3 sm:space-y-4">
+            <div>
+              <h2 className="text-lg sm:text-xl font-semibold text-white mb-1">Все задачи</h2>
+              <p className="text-xs sm:text-sm text-slate-500">{cw&&<span className="text-cyan-400">Сейчас неделя {cw}</span>}<span className="ml-1 sm:ml-2 text-slate-600">· ◇ опц. · источники привычек — в «Итогах»</span></p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 sm:gap-2">
+              {filters.map(([k,l,c])=>(<button key={k} onClick={()=>setActionsFilter(k)} className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium border transition ${actionsFilter===k?'bg-cyan-500/15 text-cyan-300 border-cyan-500/40':'bg-slate-900/80 text-slate-400 border-slate-800 hover:border-slate-600'}`}>{l}<span className="ml-1 opacity-60">{c}</span></button>))}
+            </div>
+            {Object.keys(grouped).length===0 ? (<p className="text-center text-slate-500 py-12 text-sm">{allActions.length===0?'Нет задач':'Ничего нет по этому фильтру'}</p>) : (
+              <div className="space-y-3 sm:space-y-4">
+                {Object.entries(grouped).map(([goalId,group])=>(
+                  <div key={goalId} className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4">
+                    <h3 className="text-xs sm:text-sm font-medium text-cyan-300 mb-2 sm:mb-3 flex items-center gap-2">
+                      <span className="w-1 h-3.5 sm:h-4 bg-cyan-400/60 rounded"></span>{group.title}<span className="text-[10px] text-slate-600 font-normal">({group.actions.length})</span>
+                    </h3>
+                    <div className="space-y-2">
+                      {group.actions.map(a=>{
+                        const overall=calcActionAverage(a, activeCycle);
+                        const overdue=isOverdue(a);
+                        const complete=isComplete(a);
+                        const plannedNow=cw?effectivePlannedDays(a,cw):[];
+                        const isHigh=a.priority==='high';
+                        const isOpt=!!a.optional;
+                        const dim = isOpt && (overall === null || overall === 0);
+                        return (
+                          <div key={a.id} className={`p-2.5 sm:p-3 rounded-lg ${overdue?'bg-red-500/5':isHigh?'bg-amber-500/5 hover:bg-amber-500/10':isOpt?'bg-slate-800/40 hover:bg-slate-800/60':'hover:bg-slate-800/40'} ${dim?'opacity-70':''}`}>
+                            <div className="flex items-start justify-between gap-2 sm:gap-3 mb-2">
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs sm:text-sm text-white truncate">
+                                  {isHigh && <span className="text-amber-400 mr-1">🔥</span>}
+                                  {isOpt && <span className="text-slate-400 mr-1">◇</span>}
+                                  {a.text||'(без описания)'}
+                                  {isOpt && <span className="ml-1 text-[9px] text-slate-500">опц.</span>}
+                                </p>
+                                <p className="text-[10px] text-slate-500 mt-0.5">
+                                  {a.targetDays||1} {a.targetDays===1?'день':'дн.'}/нед
+                                  {a.weeks&&a.weeks.length>0&&` · нед: ${formatWeeksText(a.weeks)}`}
+                                  {a.dayOfWeek!=null&&` · ${DAYS[a.dayOfWeek]}`}
+                                </p>
+                                {plannedNow.length>0 && cw && <p className="text-[10px] text-amber-400/60 mt-0.5">• Н{cw}: {plannedNow.map(d=>DAYS[d]).join(', ')}</p>}
+                                {isOpt && overall === null && <p className="text-[10px] text-slate-600 mt-0.5 italic">не сделана → не учитывается</p>}
+                              </div>
+                              <div className="text-right shrink-0">
+                                {complete&&<span className="text-[10px] text-emerald-400">✓</span>}
+                                {overdue&&<span className="text-[10px] text-red-400">⚠</span>}
+                                {overall!==null&&<p className={`text-xs sm:text-sm font-mono ${overall>=100?'text-emerald-400':overall>=50?'text-cyan-400':'text-amber-400'}`}>{overall}%</p>}
+                              </div>
+                            </div>
+                            {a.weeks&&a.weeks.length>0&&(
+                              <div className="flex gap-0.5 h-1.5">
+                                {activeCycle.weeks.map((w,i)=>{
+                                  if(!a.weeks.includes(w.number))return <div key={i} className="flex-1 rounded-sm bg-slate-800/40"></div>;
+                                  const p=calcActionPercent(a,w.number,cw,started);
+                                  // Опциональная с 0% — приглушённая полоска (не учитывается)
+                                  const optZero = a.optional && (p===null || p===0);
+                                  return <div key={i} className="flex-1 rounded-sm" style={{background:optZero?'#1e293b':p===null?'#1e293b':p>=100?'#34d399':p>=50?'#22d3ee':p>0?'#fbbf24':'#f87171',opacity:optZero?0.35:(p===null?0.3:1)}}></div>;
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      // ============ ANALYSIS ============
+      const renderAnalysis=()=>{
+        if(!activeCycle)return null;
+        const week=activeCycle.weeks[selectedWeek-1];
+        const overall=calcWeekOverall(week,activeCycle);
+        const prevInfo=(()=>{
+          if(selectedWeek>1)return{week:activeCycle.weeks[selectedWeek-2],cycle:activeCycle,label:`Н${selectedWeek-1}`};
+          const idx=data.cycles.findIndex(c=>c.id===activeCycle.id);
+          if(idx>0){const prev=data.cycles[idx-1];return{week:prev.weeks[11],cycle:prev,label:`Н12`};}
+          return null;
+        })();
+        const prevOverall=prevInfo?calcWeekOverall(prevInfo.week,prevInfo.cycle):null;
+        const diff=overall!==null&&prevOverall!==null?overall-prevOverall:null;
+        const setAnalysis=(f,v)=>{updateCycle(c=>{const weeks=[...c.weeks];weeks[selectedWeek-1]={...weeks[selectedWeek-1],analysis:{...weeks[selectedWeek-1].analysis,[f]:v}};return{...c,weeks};});};
+        const autoPlaceholder=diff!==null&&prevInfo?`Авто: ${diff>0?'+':''}${diff}%`:'На сколько % выше/ниже и почему…';
+        return (
+          <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-6">
+            <div className="flex items-center justify-between gap-2">
+              <div><h2 className="text-lg sm:text-xl font-semibold text-white">Анализ недели {selectedWeek}</h2><p className="text-xs sm:text-sm text-slate-500">Рефлексия</p></div>
+              <div className="flex gap-1.5 sm:gap-2">
+                <button onClick={()=>setSelectedWeek(Math.max(1,selectedWeek-1))} className="px-2.5 sm:px-3 py-1.5 text-sm bg-slate-800 rounded-lg text-slate-400 hover:text-white">‹</button>
+                <button onClick={()=>setSelectedWeek(Math.min(12,selectedWeek+1))} className="px-2.5 sm:px-3 py-1.5 text-sm bg-slate-800 rounded-lg text-slate-400 hover:text-white">›</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2 sm:p-4 text-center"><p className="text-[10px] sm:text-xs text-slate-500 mb-1">Эта</p><p className="text-lg sm:text-2xl font-semibold text-cyan-300">{overall!==null?`${overall}%`:'—'}</p></div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2 sm:p-4 text-center"><p className="text-[10px] sm:text-xs text-slate-500 mb-1 truncate">{prevInfo?prevInfo.label:'Прошлая'}</p><p className="text-lg sm:text-2xl font-semibold text-slate-400">{prevOverall!==null?`${prevOverall}%`:'—'}</p></div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2 sm:p-4 text-center"><p className="text-[10px] sm:text-xs text-slate-500 mb-1">Разница</p><p className={`text-lg sm:text-2xl font-semibold ${diff===null?'text-slate-600':diff>=0?'text-emerald-400':'text-red-400'}`}>{diff!==null?`${diff>0?'+':''}${diff}%`:'—'}</p></div>
+            </div>
+            {diff!==null&&(<div className={`text-[11px] sm:text-xs rounded-lg px-3 py-2 border ${diff>0?'bg-emerald-500/10 border-emerald-500/30 text-emerald-300':diff<0?'bg-red-500/10 border-red-500/30 text-red-300':'bg-slate-800 border-slate-700 text-slate-400'}`}>ⓘ {diff>0?'улучшение':diff<0?'ухудшение':'без изменений'} на {Math.abs(diff)}%</div>)}
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-2">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">Сравнение</label>
+              <textarea value={week.analysis?.comparison||''} onChange={e=>setAnalysis('comparison',e.target.value)} rows={2} placeholder={autoPlaceholder} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none"/>
+            </div>
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-2">
+              <label className="text-xs text-emerald-400/80 uppercase tracking-wider">Успехи</label>
+              <textarea value={week.analysis?.successes||''} onChange={e=>setAnalysis('successes',e.target.value)} rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none"/>
+            </div>
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-2">
+              <label className="text-xs text-amber-400/80 uppercase tracking-wider">Что улучшить</label>
+              <textarea value={week.analysis?.improvements||''} onChange={e=>setAnalysis('improvements',e.target.value)} rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none"/>
+            </div>
+          </div>
+        );
+      };
+
+      // ============ CALENDAR ============
+      const renderCalendar=()=>{
+        if(!activeCycle)return null;
+        const cw=currentWeekNum(activeCycle.startDate);
+        const started=cycleStarted(activeCycle.startDate);
+        const end=cycleEndDate(activeCycle.startDate);
+        const nonMetricActions=activeCycle.goals.flatMap((g,gi)=>(g.actions||[]).filter(a=>!a.habitId).map(a=>({...a,goalTitle:g.title||`Цель ${gi+1}`})));
+        return (
+          <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-6">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+              <div><h2 className="text-lg sm:text-xl font-semibold text-white">Календарь</h2><p className="text-xs sm:text-sm text-slate-400 mt-0.5">{formatRu(activeCycle.startDate)} — {formatRu(end)}</p></div>
+              <div className="sm:text-right"><p className="text-[10px] sm:text-xs text-slate-500 uppercase tracking-wider">Длительность</p><p className="text-xs sm:text-sm text-cyan-300 font-medium">12 недель · 84 дня</p></div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
+              {activeCycle.weeks.map((w,i)=>{
+                const score=calcWeekOverall(w,activeCycle);
+                const actCount=activeCycle.goals.reduce((acc,g)=>acc+(g.actions||[]).filter(a=>!a.habitId&&(a.weeks||[]).includes(i+1)).length,0);
+                const range=weekDateRange(activeCycle.startDate,i+1);
+                const isCur=cw===i+1;
+                const isPast=cw&&i+1<cw;
+                return (
+                  <button key={i} onClick={()=>{setSelectedWeek(i+1);setView('week');}}
+                    className={`p-2.5 sm:p-4 rounded-xl border transition text-left relative ${selectedWeek===i+1?'bg-cyan-500/15 border-cyan-500/40 shadow-glow-sm':isCur?'bg-cyan-500/5 border-cyan-500/20':'bg-slate-900/80 border-slate-800 hover:border-slate-600'}`}>
+                    {isCur&&<span className="absolute top-1.5 sm:top-2 right-1.5 sm:right-2 text-[9px] sm:text-[10px] text-cyan-400 bg-cyan-500/20 rounded px-1 sm:px-1.5 py-0.5">Сейчас</span>}
+                    <p className="text-[10px] sm:text-xs text-slate-500">Неделя</p>
+                    <p className={`text-base sm:text-lg font-semibold ${isPast&&!isCur?'text-slate-400':'text-white'}`}>{i+1}</p>
+                    {range&&<p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{formatRuShort(range.start)} – {formatRuShort(range.end)}</p>}
+                    <div className="flex items-center justify-between mt-1.5 sm:mt-2">
+                      <p className={`text-xs sm:text-sm font-mono ${score===null?'text-slate-600':score>=80?'text-emerald-400':score>=50?'text-cyan-400':'text-amber-400'}`}>{score!==null?`${score}%`:'—'}</p>
+                      {actCount>0&&<p className="text-[9px] sm:text-[10px] text-cyan-400/70">✦{actCount}</p>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+              <h3 className="text-xs sm:text-sm font-medium text-slate-400 mb-3 sm:mb-4 uppercase tracking-wider">Прогресс привычек</h3>
+              <div className="space-y-3 sm:space-y-4">
+                {activeCycle.habits.map(h=>{
+                  const weekPercents=activeCycle.weeks.map(w=>isHabitActiveInWeek(h,w.number)?calcHabitWeekPercent(w.entries[h.id],h.targetCount):null);
+                  const avg=calcHabitAverage(h,activeCycle);
+                  const streak=calcHabitStreak(h,activeCycle);
+                  const pausedCount=(h.weeks&&h.weeks.length)?(12-h.weeks.length):0;
+                  return (
+                    <div key={h.id}>
+                      <div className="flex justify-between text-xs sm:text-sm mb-1 gap-2">
+                        <span className="text-slate-300 truncate">{h.name}{h.targetCount?<span className="text-[9px] sm:text-[10px] text-amber-400/70 ml-1">🎯{h.targetCount}</span>:null}{streak>0 && <span className="text-[9px] sm:text-[10px] text-emerald-400/80 ml-1">🔥{streak}</span>}{pausedCount>0 && <span className="text-[9px] sm:text-[10px] text-slate-600 ml-1">◦{pausedCount}н</span>}</span>
+                        <span className="text-slate-500 font-mono shrink-0 text-[11px] sm:text-sm">{avg!==null?`${avg}%`:'—'}</span>
+                      </div>
+                      <div className="flex gap-0.5 h-1.5 sm:h-2">
+                        {weekPercents.map((p,i)=>{
+                          const active=isHabitActiveInWeek(h,i+1);
+                          return <div key={i} className="flex-1 rounded-sm" style={{background: !active ? '#0f172a' : p===null?'#1e293b':p>=80?'#34d399':p>=50?'#22d3ee':p>=20?'#fbbf24':'#f87171', opacity: !active ? 0.4 : (p===null?0.4:1), border: !active?'1px dashed #334155':'none'}}></div>;
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            {nonMetricActions.length>0 && (
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+                <h3 className="text-xs sm:text-sm font-medium text-slate-400 mb-3 sm:mb-4 uppercase tracking-wider">Прогресс задач</h3>
+                <div className="space-y-3 sm:space-y-4">
+                  {nonMetricActions.map(a=>{
+                    const weekPercents=activeCycle.weeks.map(w=>(a.weeks||[]).includes(w.number)?calcActionPercent(a,w.number,cw,started):null);
+                    const avg=calcActionAverage(a,activeCycle);
+                    const isHigh=a.priority==='high';
+                    const isOpt=!!a.optional;
+                    return (
+                      <div key={a.id}>
+                        <div className="flex justify-between text-xs sm:text-sm mb-1 gap-2">
+                          <span className="text-slate-300 truncate pr-2">
+                            {isHigh && <span className="text-amber-400 text-[10px] mr-1">🔥</span>}
+                            <span className={isOpt?'text-slate-500':'text-cyan-400'}>{isOpt?'◇':'✦'}</span> {a.text||'(без описания)'}
+                            {isOpt && <span className="text-[9px] text-slate-600 ml-1">опц.</span>}
+                          </span>
+                          <span className="text-slate-500 font-mono shrink-0 text-[11px] sm:text-sm">{avg!==null?`${avg}%`:'—'}</span>
+                        </div>
+                        <div className="flex gap-0.5 h-1.5 sm:h-2">
+                          {weekPercents.map((p,i)=>{
+                            const optZero = a.optional && (p===null || p===0);
+                            return <div key={i} className="flex-1 rounded-sm" style={{background:optZero?'#1e293b':p===null?'#1e293b':p>=100?'#34d399':p>=50?'#22d3ee':p>0?'#fbbf24':'#f87171',opacity:optZero?0.35:(p===null?0.3:1)}}></div>;
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      // ============ ANNUAL ============
+      const renderAnnual=()=>{
+        if(!activeCycle)return null;
+        const autoOverall = calcCycleOverall(activeCycle);
+        const goalPercents = activeCycle.goals.map(g => calcGoalOverall(g, activeCycle));
+        const displayPercents = activeCycle.goals.map((g,i) => getGoalDisplayPercent(g, activeCycle, i));
+        const nonNullDisplay = displayPercents.filter(p => p !== null);
+        const goalsOverall = nonNullDisplay.length ? Math.round(nonNullDisplay.reduce((a,b)=>a+b,0)/nonNullDisplay.length) : null;
+        const anyNoAuto = activeCycle.goals.some((g,i) => goalPercents[i] === null);
+
+        return (
+          <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-6">
+            <div><h2 className="text-lg sm:text-xl font-semibold text-white">Итоги</h2><p className="text-xs sm:text-sm text-slate-500">{activeCycle.title}</p></div>
+            <div className="grid sm:grid-cols-2 gap-2 sm:gap-4">
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 flex items-center gap-3">
+                <ProgressCircle percent={autoOverall} size={48} stroke={5}/>
+                <div><p className="text-[10px] sm:text-xs text-slate-500">За все 12 недель</p><p className="text-base sm:text-lg font-semibold text-cyan-300">{autoOverall!==null?`${autoOverall}%`:'—'}</p><p className="text-[9px] sm:text-[10px] text-slate-600 mt-0.5">пустые недели = 0% · ◇ опц. не тянут вниз</p></div>
+              </div>
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 flex items-center gap-3">
+                <ProgressCircle percent={goalsOverall} size={48} stroke={5}/>
+                <div><p className="text-[10px] sm:text-xs text-slate-500">Среднее по целям</p><p className="text-base sm:text-lg font-semibold text-cyan-300">{goalsOverall!==null?`${goalsOverall}%`:'—'}</p><p className="text-[9px] sm:text-[10px] text-slate-600 mt-0.5">по целям с данными</p></div>
+              </div>
+            </div>
+            <div>
+              <h3 className="text-xs sm:text-sm font-medium text-slate-400 uppercase tracking-wider mb-2 sm:mb-3">По целям</h3>
+              <div className="space-y-3 sm:space-y-4">
+                {activeCycle.goals.map((goal, gi) => {
+                  const p = displayPercents[gi];
+                  const habits = (activeCycle.habits||[]).filter(h => h.goalId === goal.id);
+                  const actions = (goal.actions||[]).filter(a => !a.habitId);
+                  const sources = (goal.actions||[]).filter(a => a.habitId);
+                  const isEmpty = habits.length === 0 && actions.length === 0 && sources.length === 0;
+                  return (
+                    <div key={goal.id} className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+                      <div className="flex items-start justify-between gap-2 mb-3 sm:mb-4">
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-cyan-500/20 text-cyan-400 text-[10px] sm:text-xs flex items-center justify-center font-bold shrink-0">{gi+1}</span>
+                          <div className="min-w-0"><p className="text-xs sm:text-sm font-medium text-white truncate">{goal.title || `Цель ${gi+1}`}</p>{goal.why && <p className="text-[9px] sm:text-[10px] text-slate-500 truncate mt-0.5">{goal.why}</p>}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right"><p className="text-[9px] sm:text-[10px] text-slate-500">по цели</p><p className={`text-sm sm:text-lg font-semibold ${p===null?'text-slate-600':p>=80?'text-emerald-400':p>=50?'text-cyan-300':'text-amber-400'}`}>{p!==null?`${p}%`:'—'}</p></div>
+                          <ProgressCircle percent={p} size={36} stroke={4}/>
+                        </div>
+                      </div>
+                      {isEmpty ? (<p className="text-[11px] sm:text-xs text-slate-600 italic">Нет привычек или задач</p>) : (
+                        <div className="space-y-3 sm:space-y-4">
+                          {habits.length > 0 && (
+                            <div>
+                              <p className="text-[9px] sm:text-[10px] text-slate-500 uppercase tracking-wider mb-1.5 sm:mb-2">Привычки</p>
+                              <div className="space-y-1.5 sm:space-y-2">
+                                {habits.map(h => {
+                                  const avg = calcHabitAverage(h, activeCycle);
+                                  const streak = calcHabitStreak(h, activeCycle);
+                                  const activeWeeksCount = (h.weeks && h.weeks.length > 0) ? h.weeks.length : 12;
+                                  return (
+                                    <div key={h.id}>
+                                      <div className="flex justify-between text-[11px] sm:text-xs mb-1 gap-2">
+                                        <span className="text-slate-300 truncate pr-2">{h.name}{h.targetCount && <span className="text-[9px] sm:text-[10px] text-amber-400/70 ml-1">🎯{h.targetCount}</span>}{streak>0 && <span className="text-[9px] sm:text-[10px] text-emerald-400/80 ml-1">🔥{streak}</span>}<span className="text-[9px] sm:text-[10px] text-slate-600 ml-1">· {activeWeeksCount}н</span></span>
+                                        <span className={`font-mono shrink-0 ${avg===null?'text-slate-600':avg>=80?'text-emerald-400':avg>=50?'text-cyan-400':'text-amber-400'}`}>{avg!==null?`${avg}%`:'—'}</span>
+                                      </div>
+                                      {avg!==null && (<div className="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div className={`h-full ${avg>=80?'bg-emerald-400':avg>=50?'bg-cyan-400':avg>=20?'bg-amber-400':'bg-red-400'}`} style={{width:`${avg}%`}}></div></div>)}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {actions.length > 0 && (
+                            <div>
+                              <p className="text-[9px] sm:text-[10px] text-slate-500 uppercase tracking-wider mb-1.5 sm:mb-2">Задачи</p>
+                              <div className="space-y-1.5 sm:space-y-2">
+                                {actions.map(a => {
+                                  const avg = calcActionAverage(a, activeCycle);
+                                  const weeksCount = (a.weeks||[]).length;
+                                  const isOpt = !!a.optional;
+                                  const isHigh = a.priority==='high';
+                                  return (
+                                    <div key={a.id}>
+                                      <div className="flex justify-between text-[11px] sm:text-xs mb-1 gap-2">
+                                        <span className="text-slate-300 truncate pr-2">
+                                          {isHigh && <span className="text-amber-400 text-[10px] mr-1">🔥</span>}
+                                          {isOpt && <span className="text-slate-500 mr-1">◇</span>}
+                                          {a.text || '(без описания)'}
+                                          {isOpt && <span className="text-[9px] text-slate-600 ml-1">опц.</span>}
+                                          {weeksCount > 0 && <span className="text-[9px] sm:text-[10px] text-slate-600 ml-1">· {weeksCount}н</span>}
+                                        </span>
+                                        <span className={`font-mono shrink-0 ${avg===null?'text-slate-600':avg>=100?'text-emerald-400':avg>=50?'text-cyan-400':'text-amber-400'}`}>{avg!==null?`${avg}%`:'—'}</span>
+                                      </div>
+                                      {avg!==null && (<div className="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div className={`h-full ${avg>=100?'bg-emerald-400':avg>=50?'bg-cyan-400':avg>0?'bg-amber-400':'bg-red-400'}`} style={{width:`${avg}%`}}></div></div>)}
+                                      {isOpt && avg === null && <p className="text-[9px] text-slate-600 italic">не сделана — не учитывается в %</p>}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {sources.length > 0 && (
+                            <div>
+                              <p className="text-[9px] sm:text-[10px] text-slate-500 uppercase tracking-wider mb-1.5 sm:mb-2">🔗 Из привычек</p>
+                              <div className="space-y-1.5 sm:space-y-2">
+                                {sources.map(a => {
+                                  const habit = (activeCycle.habits||[]).find(h => h.id === a.habitId);
+                                  const avg = habit ? calcHabitAverage(habit, activeCycle) : null;
+                                  const target = a.habitTargetPercent;
+                                  const achieved = avg !== null && target !== null ? avg >= target : null;
+                                  return (
+                                    <div key={a.id}>
+                                      <div className="flex justify-between text-[11px] sm:text-xs mb-1 gap-2">
+                                        <span className="text-slate-300 truncate pr-2">{a.text || '(без описания)'}{habit && <span className="text-[9px] sm:text-[10px] text-cyan-400/70 ml-1">→{habit.name}</span>}</span>
+                                        <span className={`font-mono shrink-0 ${achieved===true?'text-emerald-400':achieved===false?'text-amber-400':'text-cyan-400'}`}>{avg!==null?`${avg}%`:'—'}{target!==null && <span className="text-[9px] sm:text-[10px] text-slate-600 ml-1">/{target}%</span>}{achieved!==null && <span className="ml-0.5">{achieved?'✓':'⚠'}</span>}</span>
+                                      </div>
+                                      {avg!==null && (
+                                        <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
+                                          <div className={`h-full ${achieved===true?'bg-emerald-400':avg>=50?'bg-cyan-400':'bg-amber-400'}`} style={{width:`${avg}%`}}></div>
+                                          {target !== null && <div className="absolute top-0 bottom-0 w-0.5 bg-slate-400" style={{left:`${Math.min(100,target)}%`}}></div>}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {anyNoAuto && (
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5">
+                <button onClick={()=>setShowManual(v=>!v)} className="flex items-center justify-between w-full text-left">
+                  <div><label className="text-xs text-slate-400 uppercase tracking-wider cursor-pointer">Дополнительная оценка</label><p className="text-[9px] sm:text-[10px] text-slate-600">для целей без привычек и задач</p></div>
+                  <span className="text-slate-500 text-sm">{showManual?'▾':'▸'}</span>
+                </button>
+                {showManual && (
+                  <div className="space-y-3 mt-3">
+                    {activeCycle.goals.map((g,i)=>{
+                      const autoP = goalPercents[i];
+                      return (
+                        <div key={g.id} className="flex items-center gap-2">
+                          <p className="text-xs sm:text-sm text-white flex-1 truncate">{g.title||`Цель ${i+1}`}</p>
+                          {autoP !== null && <span className="text-[9px] sm:text-[10px] text-slate-600">авто:{autoP}%</span>}
+                          <input type="number" min="0" max="100" value={activeCycle.annual.goalPercents[i]||''} onChange={e=>{const goalPercents=[...activeCycle.annual.goalPercents];goalPercents[i]=Math.min(100,Math.max(0,parseInt(e.target.value)||0));updateCycle({annual:{...activeCycle.annual,goalPercents}});}} className="w-16 sm:w-20 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm text-cyan-300 font-mono text-center focus:outline-none focus:border-cyan-500/50" placeholder="%" disabled={autoP !== null}/>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-5 space-y-2">
+              <label className="text-xs text-slate-400 uppercase tracking-wider">Выводы</label>
+              <textarea value={activeCycle.annual.insights||''} onChange={e=>updateCycle({annual:{...activeCycle.annual,insights:e.target.value}})} rows={5} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-cyan-500/50 resize-none"/>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3 sm:gap-4">
+              <div className="bg-slate-900/80 border border-red-900/30 rounded-xl p-3 sm:p-5 space-y-2">
+                <label className="text-xs text-red-400/80 uppercase tracking-wider">Красный список</label>
+                <textarea value={activeCycle.annual.redList||''} onChange={e=>updateCycle({annual:{...activeCycle.annual,redList:e.target.value}})} rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-red-500/30 resize-none"/>
+              </div>
+              <div className="bg-slate-900/80 border border-emerald-900/30 rounded-xl p-3 sm:p-5 space-y-2">
+                <label className="text-xs text-emerald-400/80 uppercase tracking-wider">Зелёный список</label>
+                <textarea value={activeCycle.annual.greenList||''} onChange={e=>updateCycle({annual:{...activeCycle.annual,greenList:e.target.value}})} rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300 focus:outline-none focus:border-emerald-500/30 resize-none"/>
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      const end=activeCycle?cycleEndDate(activeCycle.startDate):null;
+      const undoneFloating = activeCycle ? (activeCycle.floatingTasks||[]).filter(t=>!t.done).length : 0;
+
+      const handleNavigate=(target)=>{
+        if(target.view === 'dashboard'){ setView('dashboard'); if(target.floating) setShowFloating(true); return; }
+        if(target.view === 'analysis' && target.week) setSelectedWeek(target.week);
+        setView(target.view);
+      };
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          <header className="border-b border-slate-800 bg-slate-900/50 backdrop-blur sticky top-0 z-30">
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-cyan-600 flex items-center justify-center shadow-glow shrink-0"><span className="text-slate-900 font-bold text-sm">12</span></div>
+                <div className="min-w-0"><h1 className="text-sm sm:text-lg font-semibold text-white tracking-tight truncate">12 Week Year</h1><p className="text-[10px] sm:text-xs text-slate-500">System online</p></div>
+              </div>
+              <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+                {activeCycle&&(<div className="hidden md:block text-right mr-2"><p className="text-sm text-cyan-300 font-medium truncate max-w-[220px]">{activeCycle.title}</p><p className="text-xs text-slate-500">{activeCycle.startDate?`${formatRuShort(activeCycle.startDate)} — ${formatRuShort(end)}`:'Активный'}</p></div>)}
+                {activeCycle && (<button onClick={()=>setShowSearch(true)} className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 hover:border-slate-600 text-slate-400 hover:text-slate-200 flex items-center justify-center text-sm" title="Поиск">🔍</button>)}
+                {activeCycle && (
+                  <div className="relative">
+                    <button onClick={()=>setShowMenu(v=>!v)} className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 hover:border-slate-600 text-slate-400 hover:text-slate-200 flex items-center justify-center text-sm" title="Меню">⋯</button>
+                    {showMenu && (<><div className="fixed inset-0 z-40" onClick={()=>setShowMenu(false)}></div><div className="absolute right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-xl z-50 min-w-[200px] py-1">
+                      <button onClick={exportJSON} className="w-full text-left px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/80">📥 Экспорт JSON</button>
+                      <button onClick={exportPDF} className="w-full text-left px-3 py-2 text-sm text-slate-300 hover:bg-slate-800/80">📄 Экспорт PDF</button>
+                    </div></>)}
+                  </div>
+                )}
+                <button onClick={()=>setShowSync(true)} className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-slate-800 border border-slate-700 hover:border-slate-600 text-[10px] sm:text-xs text-slate-300">
+                  <span className={`w-2 h-2 rounded-full ${syncStatusMeta.color}`}></span><span className="hidden sm:inline">{syncStatusMeta.label}</span>
+                </button>
+              </div>
+            </div>
+          </header>
+          <nav className="border-b border-slate-800 bg-slate-900/30">
+            <div className="max-w-6xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2 flex gap-0.5 sm:gap-1 overflow-x-auto scrollbar-thin">
+              <NavButton active={view==='dashboard'} onClick={()=>setView('dashboard')} icon="◈">Обзор</NavButton>
+              <NavButton active={view==='cycles'} onClick={()=>setView('cycles')} icon="☰">Циклы</NavButton>
+              {activeCycle&&(<>
+                <NavButton active={view==='setup'} onClick={()=>setView('setup')} icon="⚙">Настройка</NavButton>
+                <NavButton active={view==='week'} onClick={()=>setView('week')} icon="▦">Неделя</NavButton>
+                <NavButton active={view==='actions'} onClick={()=>setView('actions')} icon="✦">Задачи</NavButton>
+                <NavButton active={view==='analysis'} onClick={()=>setView('analysis')} icon="◉">Анализ</NavButton>
+                <NavButton active={view==='calendar'} onClick={()=>setView('calendar')} icon="▣">Календарь</NavButton>
+                <NavButton active={view==='annual'} onClick={()=>setView('annual')} icon="◆">Итоги</NavButton>
+              </>)}
+            </div>
+          </nav>
+          <main className="flex-1 pb-24">
+            {view==='dashboard'&&renderDashboard()}
+            {view==='cycles'&&renderCycles()}
+            {view==='setup'&&renderSetup()}
+            {view==='week'&&renderWeek()}
+            {view==='actions'&&renderActions()}
+            {view==='analysis'&&renderAnalysis()}
+            {view==='calendar'&&renderCalendar()}
+            {view==='annual'&&renderAnnual()}
+          </main>
+          <footer className="border-t border-slate-800 py-2 sm:py-3 text-center text-[10px] sm:text-xs text-slate-600 px-3">12 Week Year · {syncKey?'Синхронизировано':'Локальный режим'}</footer>
+
+          {activeCycle && (
+            <button onClick={()=>setShowFloating(true)} className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 w-14 h-14 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-900 shadow-glow flex items-center justify-center text-2xl transition active:scale-95" title="Плавающие задачи">
+              📋
+              {undoneFloating > 0 && (<span className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-amber-400 text-slate-900 text-xs font-bold flex items-center justify-center border-2 border-slate-900">{undoneFloating > 99 ? '99+' : undoneFloating}</span>)}
+            </button>
+          )}
+          {showFloating && activeCycle && (<FloatingTasksPanel tasks={activeCycle.floatingTasks||[]} onClose={()=>setShowFloating(false)} onAdd={addFloating} onToggle={toggleFloating} onDelete={deleteFloating} onClearDone={clearDoneFloating}/>)}
+          {showSearch && activeCycle && (<SearchModal cycle={activeCycle} onClose={()=>setShowSearch(false)} onNavigate={handleNavigate} />)}
+          {showSync&&<SyncModal onClose={()=>setShowSync(false)} currentKey={syncKey} onConnect={handleConnect} onDisconnect={handleDisconnect}/>}
+          {showDuplicate&&<DuplicateModal cycle={data.cycles.find(c=>c.id===showDuplicate)} onClose={()=>setShowDuplicate(null)} onConfirm={opts=>duplicateCycle(showDuplicate,opts)}/>}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function (err) {
+          console.warn('SW register failed', err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
